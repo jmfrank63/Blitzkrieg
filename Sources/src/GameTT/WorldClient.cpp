@@ -943,6 +943,8 @@ void CWorldClient::Update( const NTimer::STime &currTime )
 		}
 		else if ( szParts[0].compare( "TraceContainers" ) == 0 )
 			TraceContainers();
+		else if ( szParts[0].compare( "TraceUnits" ) == 0 )
+			TraceUnits();
 		else if ( szParts[0].compare( "TraceSpans" ) == 0 )
 			TraceSpans();
 		else
@@ -1296,6 +1298,30 @@ void CWorldClient::TraceContainers()
 		         vPos.x, vPos.y, nPassangers, pContainer->GetPassangers( 0, true ) );
 	}
 	fprintf( stderr, "BK_CONTAINER_TRACE: end\n" );
+}
+// The TraceUnits world command: every unit in the world, one line each -
+// name, place (the camera's world coordinates: camera=XxY centres them), the
+// player index, the diplomacy to the human player and CanSelect - so a
+// harness can find the tutorial's guns and read a captured gun's selection
+// flag (the maintainer's review of 2026-12-11, tutorial 6: a captured AT gun
+// answers no click).
+void CWorldClient::TraceUnits()
+{
+	for ( iterator it = begin(); it != end(); ++it )
+	{
+		SMapObject *pMO = const_cast<SMapObject*>( static_cast<const SMapObject*>( it ) );
+		if ( pMO == 0 || pMO->pDesc == 0 || pMO->pDesc->eGameType != SGVOGT_UNIT )
+			continue;
+		CVec3 vPos;
+		WORD wDir = 0;
+		pMO->GetPlacement( &vPos, &wDir );
+		const IMOUnit *pUnit = dynamic_cast<const IMOUnit*>( pMO );
+		fprintf( stderr, "BK_UNITS_TRACE: \"%s\" at %.0f,%.0f player %d dip %d can_select %d\n",
+		         pMO->pDesc->szKey.c_str(), vPos.x, vPos.y,
+		         pUnit != 0 ? pUnit->GetPlayerIndex() : -1, pMO->diplomacy,
+		         pMO->CanSelect() ? 1 : 0 );
+	}
+	fprintf( stderr, "BK_UNITS_TRACE: end\n" );
 }
 void CWorldClient::ResetSelection( SMapObject *pMO )
 {
