@@ -62,7 +62,9 @@ road they are slower than the terrain says).
   its march off the road. `CStandartPath` now carries the unit's passability (set by its callers, saved as chunk 29
   when a save holds it off 1) and gives it back to the finder in `RecoverState`; the small-path hops stay neutral.
   The subgroup's shared big path (CAICommand) is matched by the unit's passability in `InitWeights`' fixed point too
-  (chunk 6): two units of one class and bound radius but different off-road speed must not share one route.
+  (chunk 6) - two units of one class and bound radius but different off-road speed must not share one route - and
+  only while the fastest path plays: the 2003 finder ignores the passability and keeps the original sharing, shifts
+  rotated, exactly (Codex review of 2026-12-15, a mixed subgroup would otherwise have split there).
 - **Trains and planes** keep their own finders, untouched.
 
 ## Game state: saves, replays, multiplayer

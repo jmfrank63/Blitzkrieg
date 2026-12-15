@@ -3,6 +3,7 @@
 #include "Commands.h"
 #include "CommonUnit.h"
 #include "PathFinder.h"
+#include "PathFinderInternal.h"
 extern NTimer::STime curTime;
 CQueuesSet<SGroupPathInfo> CAICommand::paths;
 CFreeIds CAICommand::cmdIds;
@@ -36,11 +37,15 @@ IStaticPath* CAICommand::CreateStaticPath( CCommonUnit *pUnit )
 		{
 			SGroupPathInfo& pathInfo = paths.GetEl( i );
 
+			// The passability only splits the shared path while the fastest
+			// path weighs the terrain by it. The 2003 finder's walk ignores
+			// it, and the 2003 game shares one route per subgroup with the
+			// shifts rotated - keep that exactly when it plays.
 			if ( pathInfo.nSubGroup == pUnit->GetSubGroup() &&
 					 pathInfo.pPathFinder.GetPtr() == pUnit->GetPathFinder() && 
 					 pathInfo.cTileSize == pUnit->GetBoundTileRadius() &&
 					 pathInfo.aiClass == pUnit->GetAIClass() &&
-					 pathInfo.nUnitPass == nUnitPass )
+					 ( !CStandartPathFinder::IsFastestPath() || pathInfo.nUnitPass == nUnitPass ) )
 				return pathInfo.pPath;
 		}
 
