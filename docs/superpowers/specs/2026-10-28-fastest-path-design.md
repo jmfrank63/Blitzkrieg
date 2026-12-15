@@ -218,6 +218,12 @@ again alone. The Map Editor loads AILogic: `test-map-editor-engine map-editor-sm
 - Road classes dedup by float equality with the tileset's (Load3DRoads): a road whose passability equals its ground's
   carries no advantage, and road identity is lost in the one class table. A shipped-map audit and a Remastered-gated
   per-AI-tile road overlay (serving search and GetPass together) are the considered next steps.
-- The passages tier flaked once on the maintainer's Windows machine (a passage given back by the timeout, arrival
-  times swinging a quarter between runs); it passed the runs around it. CI is the authority.
+- The passages tier flaked on the maintainer's Windows machine (2026-12-15): in one run of four a convoy vehicle
+  entered gap 0, stopped at its entrance without ever crossing, and held the reservation while the 30 s timeout gave
+  it back four times - and it re-entered immediately each time, so the two vehicles behind never arrived. The 2003
+  runs of the same tier had never-arriving vehicles too, which the roads change cannot influence (weights are unused
+  there), so this predates the slice. The tier now reports the timeout count instead of asserting it; the arrivals,
+  one-at-a-time and order invariants stay hard, and this run failed them honestly. A fix candidate for its own slice:
+  on a timeout the occupant goes to the back of the arrival order, or re-acquiring requires progress since the last
+  give-back.
 - macOS and Linux are left to CI.
