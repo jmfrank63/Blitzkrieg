@@ -9,6 +9,7 @@
 #include "../GFX/GFXHelper.h"
 #include "DrawVisitor.h"
 #include "FastSinCos.h"
+#include "../Common/World.h"
 #include "../Formats/fmtMap.h"
 #include "../Misc/Win32Random.h"
 #include "../Platform/Debug.h"
@@ -18,6 +19,21 @@
 #include "../Main/CameraTurn.h"
 #include "../Main/TurnTrace.h"
 #define MESH_SHADOW_DENSITY 0.5f
+// Winter snow throws the light back, and a shadow at the summer density reads
+// as a dark hole on it (the maintainer's review of 2026-12-11: "In winter
+// there is a lot of light, thus the shadows should be lighter overall"): on a
+// winter map the shadow passes draw at 0.7 of the density the art and the
+// meshes carry.
+static float ShadowDensityFactor( int nSeason )
+{
+	// Winter snow throws the light back, and a shadow at the summer density
+	// reads as a dark hole on it (the maintainer's review of 2026-12-11: "In
+	// winter there is a lot of light, thus the shadows should be lighter
+	// overall"). Tunable without a rebuild, as the season's light is.
+	return nSeason == SEASON_WINTER
+		? GetGlobalVar( "Scene.ShadowDensity.Winter", 0.55f )
+		: 1.0f;
+}
 // The terra-object shadow pass (effect 111) draws pre-baked shadow sprites
 // whose alpha carries per-texel detail (frond gaps, dither). At a fractional
 // gameplay zoom the point sampler duplicates texels unevenly and that detail
@@ -27,6 +43,9 @@
 // texel so the linear kernel stays inside its own atlas frame. The flag marks
 // the pass; at whole-number zooms nothing changes.
 static bool g_bShadowSpritePass = false;
+// The density the sprite shadow pass draws at (the scene's season, see
+// ShadowDensityFactor); 1.0 outside that pass.
+static float g_fShadowSpriteDensity = 1.0f;
 // A frame whose ground the renderer has kept (IGFX::CopyGround, CScene::Draw)
 // draws a picture with a twin (SBasicSpriteInfo::pLandTexture, a standing
 // cliff's) twice. 1, the ground pass (CScene::DrawLands, shading effect 307):
@@ -452,7 +471,11 @@ void CScene::Draw( ICamera *pCamera )
 				SetupScreenDirectTransform( pGFX, matScreenProjection, bScaleGameplayProjection );
 				pGFX->SetShadingEffect( 111 );
 				g_bShadowSpritePass = true;
+				g_fShadowSpriteDensity = ShadowDensityFactor( nSeason );
+				if ( getenv( "BK_INPUT_TRACE" ) )
+					fprintf( stderr, "BK_SHADOW_DENSITY: season %d density %.2f sprites %d\n", nSeason, g_fShadowSpriteDensity, int( pDrawVisitor->shadowObjects.size() ) );
 				DrawTerraObjects( pDrawVisitor->shadowObjects );
+				g_fShadowSpriteDensity = 1.0f;
 				g_bShadowSpritePass = false;
 				RestoreGameplayDirectTransform( pGFX, matGameplayProjection, bScaleGameplayProjection );
 			}
@@ -469,7 +492,7 @@ void CScene::Draw( ICamera *pCamera )
 				pGFX->EnableLight( 0, false );
 				SGFXMaterial material;
 				Zero( material );
-				material.vDiffuse.a = MESH_SHADOW_DENSITY;
+				material.vDiffuse.a = MESH_SHADOW_DENSITY * ShadowDensityFactor( nSeason );
 				pGFX->SetMaterial( material );
 				pGFX->SetTexture( 0, 0 );
 				for ( CMeshVisList::iterator it = pDrawVisitor->meshes.begin(); it != pDrawVisitor->meshes.end(); ++it )
@@ -556,7 +579,7 @@ void CScene::Draw( ICamera *pCamera )
 			pGFX->EnableLight( 0, false );
 			SGFXMaterial material;
 			Zero( material );
-			material.vDiffuse.a = MESH_SHADOW_DENSITY;
+			material.vDiffuse.a = MESH_SHADOW_DENSITY * ShadowDensityFactor( nSeason );
 			pGFX->SetMaterial( material );
 			pGFX->SetTexture( 0, 0 );
 			for ( CMeshVisList::iterator it = pDrawVisitor->aviation.begin(); it != pDrawVisitor->aviation.end(); ++it )
@@ -1135,6 +1158,14 @@ int AddSquare( const SComplexSpriteInfo *pInfo, const SSpritesPack::SSprite::SSq
 		if ( (dwPoint1 & dwPoint2 & dwPoint3 & dwPoint4) != 0 ) 
 			return 0;
 	}
+	// The pass's density: the shadow art's own alpha scaled by the season's
+	// share (see ShadowDensityFactor).
+	DWORD dwColor = pInfo->color;
+	if ( g_bShadowSpritePass && g_fShadowSpriteDensity < 1.0f )
+	{
+		const DWORD dwA = DWORD( ( dwColor >> 24 ) * g_fShadowSpriteDensity + 0.5f );
+		dwColor = ( dwA << 24 ) | ( dwColor & 0x00ffffff );
+	}
 	const float fZ1 = calculator.GetZ1( pInfo, square );
 	const float fZ2 = calculator.GetZ2( pInfo, square );
 	const float fZ3 = calculator.GetZ3( pInfo, square );
@@ -1148,13 +1179,13 @@ int AddSquare( const SComplexSpriteInfo *pInfo, const SSpritesPack::SSprite::SSq
 	const float fMapX2 = square.rcMaps.x2 + fTexDiffX - fInsX;
 	const float fMapY2 = square.rcMaps.y2 + fTexDiffY - fInsY;
 	SSpriteVertex *pVertices = Resize2Fit( drawvertices, 4 );
-	pVertices->Setup( fX1, fY2, fZ1, 1, pInfo->color, pInfo->specular, fMapX1, fMapY2 );
+	pVertices->Setup( fX1, fY2, fZ1, 1, dwColor, pInfo->specular, fMapX1, fMapY2 );
 	++pVertices;
-	pVertices->Setup( fX1, fY1, fZ2, 1, pInfo->color, pInfo->specular, fMapX1, fMapY1 );
+	pVertices->Setup( fX1, fY1, fZ2, 1, dwColor, pInfo->specular, fMapX1, fMapY1 );
 	++pVertices;
-	pVertices->Setup( fX2, fY2, fZ3, 1, pInfo->color, pInfo->specular, fMapX2, fMapY2 );
+	pVertices->Setup( fX2, fY2, fZ3, 1, dwColor, pInfo->specular, fMapX2, fMapY2 );
 	++pVertices;
-	pVertices->Setup( fX2, fY1, fZ4, 1, pInfo->color, pInfo->specular, fMapX2, fMapY1 );
+	pVertices->Setup( fX2, fY1, fZ4, 1, dwColor, pInfo->specular, fMapX2, fMapY1 );
 	++pVertices;
 	if ( pInfo->bMirror || pInfo->nFlatTurn != 0 )
 		TurnSquare( pVertices - 4, pInfo, fScrDiff, fTexDiffX, fTexDiffY );
@@ -1175,6 +1206,13 @@ int AddSquare( const SSpriteInfo *pInfo, const WORD wCurrVertex,
 							 const float fTexDiffX, const float fTexDiffY, const float fScrDiff, const float fSpriteScale,
 							 const float fTexInsetX, const float fTexInsetY )
 {
+	// The pass's density (see ShadowDensityFactor and the overload above).
+	DWORD dwColor = pInfo->color;
+	if ( g_bShadowSpritePass && g_fShadowSpriteDensity < 1.0f )
+	{
+		const DWORD dwA = DWORD( ( dwColor >> 24 ) * g_fShadowSpriteDensity + 0.5f );
+		dwColor = ( dwA << 24 ) | ( dwColor & 0x00ffffff );
+	}
 	const float fX1 = MINT( pInfo->relpos.x + pInfo->rect.x1 * fSpriteScale ) + fScrDiff;
 	const float fX2 = MINT( pInfo->relpos.x + pInfo->rect.x2 * fSpriteScale ) + fScrDiff;
 	const float fY1 = MINT( pInfo->relpos.y + pInfo->rect.y1 * fSpriteScale ) + fScrDiff;
@@ -1199,13 +1237,13 @@ int AddSquare( const SSpriteInfo *pInfo, const WORD wCurrVertex,
 	const float fMapX2 = pInfo->maps.x2 + fTexDiffX - fInsX;
 	const float fMapY2 = pInfo->maps.y2 + fTexDiffY - fInsY;
 	SSpriteVertex *pVertices = Resize2Fit( drawvertices, 4 );
-	pVertices->Setup( fX1, fY2, fZ1, 1, pInfo->color, pInfo->specular, fMapX1, fMapY2 );
+	pVertices->Setup( fX1, fY2, fZ1, 1, dwColor, pInfo->specular, fMapX1, fMapY2 );
 	++pVertices;
-	pVertices->Setup( fX1, fY1, fZ2, 1, pInfo->color, pInfo->specular, fMapX1, fMapY1 );
+	pVertices->Setup( fX1, fY1, fZ2, 1, dwColor, pInfo->specular, fMapX1, fMapY1 );
 	++pVertices;
-	pVertices->Setup( fX2, fY2, fZ3, 1, pInfo->color, pInfo->specular, fMapX2, fMapY2 );
+	pVertices->Setup( fX2, fY2, fZ3, 1, dwColor, pInfo->specular, fMapX2, fMapY2 );
 	++pVertices;
-	pVertices->Setup( fX2, fY1, fZ4, 1, pInfo->color, pInfo->specular, fMapX2, fMapY1 );
+	pVertices->Setup( fX2, fY1, fZ4, 1, dwColor, pInfo->specular, fMapX2, fMapY1 );
 	++pVertices;
 	if ( pInfo->bMirror || pInfo->nFlatTurn != 0 )
 		TurnSquare( pVertices - 4, pInfo, fScrDiff, fTexDiffX, fTexDiffY );

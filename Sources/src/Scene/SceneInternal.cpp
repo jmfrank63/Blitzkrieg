@@ -2,6 +2,7 @@
 
 #include "SceneInternal.h"
 #include "SceneScreenScale.h"
+#include "../Common/World.h"
 
 #include "FrameSelection.h"
 #include "StatSystem.h"
@@ -376,10 +377,12 @@ bool CScene::Init( ISingleton *pSingleton )
 	nMarkerLifetime = 1500;
 	dwMarkerColor = GetGlobalVar( "Scene.Colors.Summer.Markup.Circle.Color", int(0x0000ff00) );
 	dwArrowColor = GetGlobalVar( "Scene.Colors.Summer.Markup.Arrow.Color", int(0x60000080) );
+	nSeason = SEASON_SUMMER;
 	return true; 
 }
-void CScene::SetSeason( const int nSeason )
+void CScene::SetSeason( const int _nSeason )
 {
+	nSeason = _nSeason;
 	const std::string szSeason = nSeason == 0 ? "Summer" : (nSeason == 1 ? "Winter" : "Africa");
 	sunlight.vDiffuse.Set( GetGlobalVar( ("Scene.SunLight." + szSeason + ".Diffuse.A").c_str(), 1.0f ),
 		                     GetGlobalVar( ("Scene.SunLight." + szSeason + ".Diffuse.R").c_str(), 1.0f ),

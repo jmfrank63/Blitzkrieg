@@ -237,6 +237,7 @@ class CScene : public IScene
 	CVec3 vArrowDir;
 	DWORD dwArrowColor;
 	DWORD dwMarkerColor;
+	int nSeason;												// the scene's season (ESeason), set with the season's light
 	typedef std::vector<SShootAreas> CShootAreasList;
 	CShootAreasList areas;
 	SToolTip tooltip;											// current tooltip
