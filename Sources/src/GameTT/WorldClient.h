@@ -316,6 +316,7 @@ class CWorldClient : public CWorldBase
 	void TraceSelection();
 	void TracePick( const CVec2 &vPos );
 	void TraceContainers();
+	void TraceUnits();
 	void PickFoF( const CVec2 &vPos, EObjGameType type, CMapObjectsPtrList &friends, CMapObjectsPtrList &foes, CMapObjectsPtrList &neutrals );
 	void Pick( const CVec2 &vPos, EObjGameType type, CMapObjectsPtrList &objects );
 	void PickAll( const CVec2 &vPos, CMapObjectsPtrList &objects, EObjGameType upto = SGVOGT_MINE, bool bVisible = false, bool bAliveUnits = true, bool bAliveOther = true );
