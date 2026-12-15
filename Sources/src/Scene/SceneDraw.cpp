@@ -10,6 +10,8 @@
 #include "DrawVisitor.h"
 #include "FastSinCos.h"
 #include "../Common/World.h"
+#include "../Main/CameraTurn.h"
+#include "../Main/Remastered.h"
 #include "../Formats/fmtMap.h"
 #include "../Misc/Win32Random.h"
 #include "../Platform/Debug.h"
@@ -29,10 +31,12 @@ static float ShadowDensityFactor( int nSeason )
 	// Winter snow throws the light back, and a shadow at the summer density
 	// reads as a dark hole on it (the maintainer's review of 2026-12-11: "In
 	// winter there is a lot of light, thus the shadows should be lighter
-	// overall"). Tunable without a rebuild, as the season's light is.
-	return nSeason == SEASON_WINTER
-		? GetGlobalVar( "Scene.ShadowDensity.Winter", 0.55f )
-		: 1.0f;
+	// overall"). Tunable without a rebuild, as the season's light is. A
+	// Remastered-only look: with the option off the shadows are the 2003
+	// art's, at the 2003 density.
+	if ( nSeason != SEASON_WINTER || !NRemastered::Enabled() )
+		return 1.0f;
+	return GetGlobalVar( "Scene.ShadowDensity.Winter", 0.55f );
 }
 // The terra-object shadow pass (effect 111) draws pre-baked shadow sprites
 // whose alpha carries per-texel detail (frond gaps, dither). At a fractional
