@@ -56,7 +56,15 @@ road they are slower than the terrain says).
 - **The unit's own passability** reaches the finder through `IStaticPathFinder::SetUnitPassability`, called by the
   two big-path callers (`CPathUnit` and `CFormationCenter::CreateBigStaticPath`) after `SetPathParameters`, which puts
   it back to 1. The small paths (a few tiles toward the big path, round other units) weigh every terrain the same:
-  the big path has chosen the way, and `CStandartPath` does not know the unit (YAGNI).
+  the big path has chosen the way, and `CStandartPath` does not know the unit (YAGNI). One exception, added after the
+  first ships (2026-12, the roads slice): `CStandartPath::RecoverState` re-searches the whole remaining way after a
+  collision's memento is restored, not a few tiles, and it ran with the reset passability — a bumped lorry finished
+  its march off the road. `CStandartPath` now carries the unit's passability (set by its callers, saved as chunk 29
+  when a save holds it off 1) and gives it back to the finder in `RecoverState`; the small-path hops stay neutral.
+  The subgroup's shared big path (CAICommand) is matched by the unit's passability in `InitWeights`' fixed point too
+  (chunk 6) - two units of one class and bound radius but different off-road speed must not share one route - and
+  only while the fastest path plays: the 2003 finder ignores the passability and keeps the original sharing, shifts
+  rotated, exactly (Codex review of 2026-12-15, a mixed subgroup would otherwise have split there).
 - **Trains and planes** keep their own finders, untouched.
 
 ## Game state: saves, replays, multiplayer
@@ -81,8 +89,14 @@ Which finder plays is game state, decided once as a mission starts (`CAILogic::I
   wall, no corner cutting, an unreachable and a blocked goal, the bound radius (a unit of radius 1 takes the wide gap,
   radius 0 the narrow one), the step limit, the good tile, the budget, determinism.
 - `zig build test-remastered`: `Simulation()`'s policy next to `Enabled()`'s.
-- `zig build fastest-path-game-reads-it`, `fastest-path-passages-game-reads-it` and
-  `fastest-path-maps-game-reads-it`: below.
+- `zig build fastest-path-game-reads-it`, `fastest-path-passages-game-reads-it`,
+  `fastest-path-maps-game-reads-it` and `fastest-path-roads-game-reads-it`: below.
+- `fastest-path-roads-game-reads-it` (added 2026-12): a real roads3 stripe — one road record with passability 1, a
+  bend ten tiles north — on otherwise uniform grass, the only fast lane. Two lorries march it head-on past a squad
+  standing at the bend, a tank marches a parallel row. Remastered off and on: the lorries must drive the stripe
+  (the share of their trace samples within the rasterized stripe, whole march and second half — measured, not
+  eyeballed), climb the bend (the swing; the cost-aware smoothing may cut its inside corner), and arrive within 5 %
+  of the 2003 straight walk; the tank must keep its straight march.
 
 ## A replay from the command line
 
@@ -199,4 +213,19 @@ again alone. The Map Editor loads AILogic: `test-map-editor-engine map-editor-sm
   spans and their link list in a written map are not yet known to work); a bridge is a narrow place by the same
   measure.
 - The small paths (a few tiles toward the big path) weigh every terrain the same.
+- **The roads tier's recovery is not discriminating yet** (2026-12): a collision's recovery took the suspended-point
+  branch (a fresh weighted big path), or its re-search hugged the stripe by geometry, so the tier cannot show the
+  neutral-weights bug it exists to guard; it proves the road following itself. A scenario that lands the recovery on
+  the RecoverState branch mid-bend would.
+- Road classes dedup by float equality with the tileset's (Load3DRoads): a road whose passability equals its ground's
+  carries no advantage, and road identity is lost in the one class table. A shipped-map audit and a Remastered-gated
+  per-AI-tile road overlay (serving search and GetPass together) are the considered next steps.
+- The passages tier flaked on the maintainer's Windows machine (2026-12-15): in one run of four a convoy vehicle
+  entered gap 0, stopped at its entrance without ever crossing, and held the reservation while the 30 s timeout gave
+  it back four times - and it re-entered immediately each time, so the two vehicles behind never arrived. The 2003
+  runs of the same tier had never-arriving vehicles too, which the roads change cannot influence (weights are unused
+  there), so this predates the slice. The tier now reports the timeout count instead of asserting it; the arrivals,
+  one-at-a-time and order invariants stay hard, and this run failed them honestly. A fix candidate for its own slice:
+  on a timeout the occupant goes to the back of the arrival order, or re-acquiring requires progress since the last
+  give-back.
 - macOS and Linux are left to CI.
