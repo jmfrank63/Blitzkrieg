@@ -159,3 +159,13 @@ Visual Studio のインストールが必要なのは `x86_64-windows-msvc` だ�
 6. 32 ビットのセーブデータを 64 ビット形式に変換するユーティリティを作る。
 
 7. StreamIO の移植をひな形にして、C++ プロジェクトを引き続き Zig コードに置き換える。
+## ライセンス
+
+このリポジトリには2つのライセンスが適用されます。層ごとに1つです。
+
+- **Nival のライセンス契約**（[LICENSE.md](LICENSE.md)）は Nival の知的財産を対象とします：移植されたエンジンのソースとゲームデータ。Nival International Ltd. は Blitzkrieg のソースを公開し、非商用の利用・研究・改変を許諾しています。
+- **PolyForm Noncommercial 1.0.0**（[LICENSE.noncommercial.md](LICENSE.noncommercial.md)）はこのプロジェクトが追加したものを対象とします：ポータブルなビルドおよびプラットフォーム層、Zig 永続化層、ツールとハーネス、エディタの Zig アプリケーション、ドキュメントと翻訳。Copyright Johannes Maria Frank。
+
+プロジェクト全体が非商用です。両方を混在させるファイル（新しいコードが追加された移植オリジナル）は、元のコードには Nival の契約が、追加部分には PolyForm NC が適用されます。いずれの層の商業利用にも、その権利者からの別途ライセンスが必要です。
+
+疑義が生じた場合は、英語版（README.md）が優先されます。
