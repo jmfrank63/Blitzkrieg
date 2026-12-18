@@ -9,6 +9,8 @@ repository's documentation and translations.
 
 Required Notice: Copyright Johannes Maria Frank (https://github.com/jmfrank63/Blitzkrieg)
 
+The English text of this license and of the README is the one that counts; translations are informative.
+
 The ported engine source and the game data are **not** under this license: they
 remain under Nival's Licensing Agreement (`LICENSE.md`), which this project's
 own files complement. Files that mix both (a ported original with new code

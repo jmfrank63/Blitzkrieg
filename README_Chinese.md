@@ -159,3 +159,13 @@ CI 在与各目标架构相同的运行器上运行每个目标，因此测试�
 6. 构建一个把 32 位存档转换为 64 位格式的工具。
 
 7. 以 StreamIO 的移植为模板，继续用 Zig 代码逐个替换 C++ 项目。
+## 许可证
+
+本仓库适用两种许可证，每层各一种：
+
+- **Nival 许可协议**（[LICENSE.md](LICENSE.md)）涵盖 Nival 的知识产权：移植后的引擎源码和游戏数据。Nival International Ltd. 开放了 Blitzkrieg 的源码，并允许非商业使用、学习和修改。
+- **PolyForm Noncommercial 1.0.0**（[LICENSE.noncommercial.md](LICENSE.noncommercial.md)）涵盖本项目新增的内容：可移植的构建与平台层、Zig 持久化层、工具与测试脚手架、编辑器的 Zig 应用，以及文档和翻译。Copyright Johannes Maria Frank。
+
+整个项目是非商业的。同时包含两者的文件（移植的原始内容加上新增代码）对原始代码遵循 Nival 的协议，对新增部分遵循 PolyForm NC。任何一层的商业使用都需要其权利人的单独许可。
+
+如有疑问，以英文版本（README.md）为准。

@@ -173,4 +173,5 @@ Two licenses apply to this repository, one per layer:
 
 The whole project is non-commercial. Files that mix both (a ported original with new code added) follow Nival's
 agreement for the original code and PolyForm NC for the additions. Commercial use of either layer needs a separate
-license from its rights holder.
+license from its rights holder. The translations of this README are informative; in case of doubt, the English
+version is the one that counts.

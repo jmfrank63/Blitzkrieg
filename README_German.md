@@ -159,3 +159,13 @@ Nur `x86_64-windows-msvc` braucht eine Visual-Studio-Installation. Zig liefert f
 6. Ein Werkzeug bauen, das 32-Bit-Spielstände in das 64-Bit-Format umwandelt.
 
 7. C++-Projekte weiter durch Zig-Code ersetzen, mit dem StreamIO-Port als Vorlage.
+## Lizenzierung
+
+Auf dieses Repository gelten zwei Lizenzen, eine pro Schicht:
+
+- **Nivals Lizenzvereinbarung** ([LICENSE.md](LICENSE.md)) deckt Nivals geistiges Eigentum ab: den portierten Engine-Quellcode und die Spieldaten. Nival International Ltd. hat den Quellcode von Blitzkrieg geöffnet und gewährt nicht-kommerzielle Nutzung, Studium und Modifikation.
+- **PolyForm Noncommercial 1.0.0** ([LICENSE.noncommercial.md](LICENSE.noncommercial.md)) deckt, was dieses Projekt hinzugefügt hat: die portable Build- und Plattformschicht, die Zig-Persistenzschicht, Werkzeuge und Harnesses, die Zig-Anwendungen der Editoren sowie Dokumentation und Übersetzungen. Copyright Johannes Maria Frank.
+
+Das gesamte Projekt ist nicht-kommerziell. Dateien, die beides mischen (ein portiertes Original mit hinzugefügtem Code), folgen Nivals Vereinbarung für den Originalcode und PolyForm NC für die Ergänzungen. Kommerzielle Nutzung einer der beiden Schichten erfordert eine separate Lizenz von ihrem Rechteinhaber.
+
+Im Zweifelsfall ist die englische Fassung (README.md) die maßgebliche.
