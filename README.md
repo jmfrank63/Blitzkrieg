@@ -159,3 +159,18 @@ Only `x86_64-windows-msvc` needs a Visual Studio installation. Zig supplies its 
 6. Build a utility to convert 32-bit save games to the 64-bit format.
 
 7. Continue replacing C++ projects with Zig code, using the StreamIO port as the template.
+
+## Licensing
+
+Two licenses apply to this repository, one per layer:
+
+- **Nival's Licensing Agreement** ([LICENSE.md](LICENSE.md)) covers Nival's intellectual property: the ported engine
+  source and the game data. Nival International Ltd. opened Blitzkrieg's source and grants non-commercial use, study
+  and modification.
+- **PolyForm Noncommercial 1.0.0** ([LICENSE.noncommercial.md](LICENSE.noncommercial.md)) covers what this project
+  added: the portable build and platform layer, the Zig persistence layer, the tools and harnesses, the editors' Zig
+  applications, and the documentation and translations. Copyright Johannes Maria Frank.
+
+The whole project is non-commercial. Files that mix both (a ported original with new code added) follow Nival's
+agreement for the original code and PolyForm NC for the additions. Commercial use of either layer needs a separate
+license from its rights holder.
