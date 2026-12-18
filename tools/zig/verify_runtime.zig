@@ -41,7 +41,7 @@ pub const translated_readme_files = [_][]const u8{
     "README_Hindi.md",      "README_Indonesian.md", "README_Japanese.md",
     "README_Portuguese.md", "README_Russian.md",  "README_Spanish.md",
 };
-pub const required_metadata_files = [_][]const u8{ "LICENSE.md", "README.md" } ++ translated_readme_files;
+pub const required_metadata_files = [_][]const u8{ "LICENSE.md", "LICENSE.noncommercial.md", "README.md" } ++ translated_readme_files;
 
 /// The tools guide in ten languages, staged under Tools/ beside the bk-* tools
 /// it describes (tools/guide in the repository).
@@ -428,21 +428,21 @@ test "staged layout verifier accepts every target matrix" {
         "Game.exe",           "PlatformRuntime.dll",                 "StreamIO.dll",          "StreamIOOptionsAbi.dll", "Anim.dll",
         "GFXGPU.dll",         "SDL3.dll",                            "Image.dll",             "Input.dll",              "Net.dll",
         "SFX.dll",            "UI.dll",                              "Scene.dll",             "AILogic.dll",            "GameTT.dll",
-        shader_manifest_name, "Shaders/GfxGpu/textured.vertex.dxil", "config.cfg",            "defconf.cfg",            "LICENSE.md",
+        shader_manifest_name, "Shaders/GfxGpu/textured.vertex.dxil", "config.cfg",            "defconf.cfg",            "LICENSE.md", "LICENSE.noncommercial.md",
         "README.md",          "Data/Configs/defconf.cfg",            "Data/Maps/fixture.map", "rclone.exe",             third_party_notices_name,
     } ++ staged_docs), .windows);
     try verifyStagedLayout(&([_][]const u8{
         "Game",               "libPlatformRuntime.so",                "libStreamIO.so",        "libStreamIOOptionsAbi.so", "libAnim.so",
         "libGFXGPU.so",       "libSDL3.so.0",                         "libImage.so",           "libInput.so",              "libNet.so",
         "libSFX.so",          "libUI.so",                             "libScene.so",           "libAILogic.so",            "libGameTT.so",
-        shader_manifest_name, "Shaders/GfxGpu/textured.vertex.spirv", "config.cfg",            "defconf.cfg",              "LICENSE.md",
+        shader_manifest_name, "Shaders/GfxGpu/textured.vertex.spirv", "config.cfg",            "defconf.cfg",              "LICENSE.md", "LICENSE.noncommercial.md",
         "README.md",          "Data/Configs/defconf.cfg",             "Data/Maps/fixture.map", "rclone",                   third_party_notices_name,
     } ++ staged_docs), .linux);
     try verifyStagedLayout(&([_][]const u8{
         "Game",               "libPlatformRuntime.dylib",           "libStreamIO.dylib",     "libStreamIOOptionsAbi.dylib", "libAnim.dylib",
         "libGFXGPU.dylib",    "libSDL3.dylib",                      "libImage.dylib",        "libInput.dylib",              "libNet.dylib",
         "libSFX.dylib",       "libUI.dylib",                        "libScene.dylib",        "libAILogic.dylib",            "libGameTT.dylib",
-        shader_manifest_name, "Shaders/GfxGpu/textured.vertex.msl", "config.cfg",            "defconf.cfg",                 "LICENSE.md",
+        shader_manifest_name, "Shaders/GfxGpu/textured.vertex.msl", "config.cfg",            "defconf.cfg",                 "LICENSE.md", "LICENSE.noncommercial.md",
         "README.md",          "Data/Configs/defconf.cfg",           "Data/Maps/fixture.map", "rclone",                      third_party_notices_name,
     } ++ staged_docs), .macos);
 }
@@ -455,7 +455,7 @@ test "staged layout ships the bundled rclone with the notice its licence require
         "Game",               "libPlatformRuntime.so",             "libStreamIO.so",        "libStreamIOOptionsAbi.so", "libAnim.so",
         "libGFXGPU.so",       "libSDL3.so.0",                      "libImage.so",           "libInput.so",              "libNet.so",
         "libSFX.so",          "libUI.so",                          "libScene.so",           "libAILogic.so",            "libGameTT.so",
-        shader_manifest_name, "Shaders/GfxGpu/probe.vertex.spirv", "config.cfg",            "defconf.cfg",              "LICENSE.md",
+        shader_manifest_name, "Shaders/GfxGpu/probe.vertex.spirv", "config.cfg",            "defconf.cfg",              "LICENSE.md", "LICENSE.noncommercial.md",
         "README.md",          "Data/Configs/defconf.cfg",          "Data/Maps/fixture.map",
     } ++ staged_docs;
     try verifyStagedLayout(&(engine ++ [_][]const u8{ "rclone", third_party_notices_name }), .linux);
@@ -475,7 +475,7 @@ test "staged layout requires canonical metadata and essential data roots" {
         "Game",                     "libPlatformRuntime.so",             "libStreamIO.so", "libStreamIOOptionsAbi.so", "libAnim.so",
         "libGFXGPU.so",             "libSDL3.so.0",                      "libImage.so",    "libInput.so",              "libNet.so",
         "libSFX.so",                "libUI.so",                          "libScene.so",    "libAILogic.so",            "libGameTT.so",
-        shader_manifest_name,       "Shaders/GfxGpu/probe.vertex.spirv", "config.cfg",     "defconf.cfg",              "LICENSE.md",
+        shader_manifest_name,       "Shaders/GfxGpu/probe.vertex.spirv", "config.cfg",     "defconf.cfg",              "LICENSE.md", "LICENSE.noncommercial.md",
         "Data/Configs/defconf.cfg", "Data/Maps/fixture.map",             "rclone",         third_party_notices_name,   "README.md",
     } ++ staged_docs;
     try std.testing.expect(isValidStagedLayout(&complete, .linux));
@@ -493,7 +493,7 @@ test "staged layout requires canonical metadata and essential data roots" {
         "Game",               "libPlatformRuntime.so",             "libStreamIO.so",         "libStreamIOOptionsAbi.so", "libAnim.so",
         "libGFXGPU.so",       "libSDL3.so.0",                      "libImage.so",            "libInput.so",              "libNet.so",
         "libSFX.so",          "libUI.so",                          "libScene.so",            "libAILogic.so",            "libGameTT.so",
-        shader_manifest_name, "Shaders/GfxGpu/probe.vertex.spirv", "config.cfg",             "defconf.cfg",              "LICENSE.md",
+        shader_manifest_name, "Shaders/GfxGpu/probe.vertex.spirv", "config.cfg",             "defconf.cfg",              "LICENSE.md", "LICENSE.noncommercial.md",
         "README.md",          "rclone",                            third_party_notices_name,
     } ++ staged_docs;
     try std.testing.expect(!isValidStagedLayout(&missing_data, .linux));
@@ -504,7 +504,7 @@ test "staged layout requires the tools guide in every language" {
         "Game",                     "libPlatformRuntime.so",             "libStreamIO.so", "libStreamIOOptionsAbi.so", "libAnim.so",
         "libGFXGPU.so",             "libSDL3.so.0",                      "libImage.so",    "libInput.so",              "libNet.so",
         "libSFX.so",                "libUI.so",                          "libScene.so",    "libAILogic.so",            "libGameTT.so",
-        shader_manifest_name,       "Shaders/GfxGpu/probe.vertex.spirv", "config.cfg",     "defconf.cfg",              "LICENSE.md",
+        shader_manifest_name,       "Shaders/GfxGpu/probe.vertex.spirv", "config.cfg",     "defconf.cfg",              "LICENSE.md", "LICENSE.noncommercial.md",
         "Data/Configs/defconf.cfg", "Data/Maps/fixture.map",             "rclone",         third_party_notices_name,   "README.md",
     } ++ staged_docs;
     try verifyStagedLayout(&complete, .linux);
@@ -627,6 +627,7 @@ fn createLinuxStageFixture(io: std.Io, root: std.Io.Dir) !void {
     try touchFile(io, root, "config.cfg");
     try touchFile(io, root, "defconf.cfg");
     try touchFile(io, root, "LICENSE.md");
+    try touchFile(io, root, "LICENSE.noncommercial.md");
     try touchFile(io, root, "README.md");
     for (staged_docs) |name| try touchFile(io, root, name);
     try touchFile(io, root, "Data/Configs/defconf.cfg");
@@ -645,7 +646,7 @@ fn expectLinuxManifestError(extra: []const u8, expected: VerifyError) !void {
         "Game",               "libPlatformRuntime.so",             "libStreamIO.so",        "libStreamIOOptionsAbi.so", "libAnim.so",
         "libGFXGPU.so",       "libSDL3.so.0",                      "libImage.so",           "libInput.so",              "libNet.so",
         "libSFX.so",          "libUI.so",                          "libScene.so",           "libAILogic.so",            "libGameTT.so",
-        shader_manifest_name, "Shaders/GfxGpu/probe.vertex.spirv", "config.cfg",            "defconf.cfg",              "LICENSE.md",
+        shader_manifest_name, "Shaders/GfxGpu/probe.vertex.spirv", "config.cfg",            "defconf.cfg",              "LICENSE.md", "LICENSE.noncommercial.md",
         "README.md",          "Data/Configs/defconf.cfg",          "Data/Maps/fixture.map", "rclone",                   third_party_notices_name,
         extra,
     } ++ staged_docs;
