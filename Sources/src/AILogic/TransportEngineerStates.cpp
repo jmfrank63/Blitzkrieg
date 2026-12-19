@@ -82,6 +82,8 @@ CTransportResupplyHumanResourcesState::CTransportResupplyHumanResourcesState( CA
 }
 void CTransportResupplyHumanResourcesState::Segment()
 {
+	if ( getenv( "BK_AUTO_UI" ) != 0 )
+		NStr::DebugTrace( "BK_HR_TRACE: state %d truck (%.0f,%.0f) resurs %d serve (%.0f,%.0f)", eState, pTransport->GetCenter().x, pTransport->GetCenter().y, pTransport->GetResursUnitsLeft(), vServePoint.x, vServePoint.y );
 	if ( pTransport->GetResursUnitsLeft() < SConsts::SOLDIER_RU_PRICE )
 		eState = ETSHR_GOTO_STORAGE;
 
@@ -265,12 +267,19 @@ bool CTransportResupplyHumanResourcesState::CheckArtillery( CAIUnit *pU ) const
 }
 void CTransportResupplyHumanResourcesState::FindEmptyArtillery( std::list< CPtr<CArtillery> > *pArtillerys, CArtillery *_pPreferredUnit ) const
 {
+	const bool bHRTrace = getenv( "BK_AUTO_UI" ) != 0;
+	if ( bHRTrace && _pPreferredUnit != 0 )
+		NStr::DebugTrace( "BK_HR_TRACE: preferred uid %d check %d", _pPreferredUnit->GetUniqueId(), int( CheckArtillery( _pPreferredUnit ) ) );
 	if ( CheckArtillery( _pPreferredUnit ) ) 
 		pArtillerys->push_back( _pPreferredUnit );
 
 	for( CUnitsIter<0,2> iter( pTransport->GetParty(), ANY_PARTY, vServePoint, SConsts::RESUPPLY_RADIUS );
 				!iter.IsFinished(); iter.Iterate() )
 	{
+		if ( bHRTrace )
+			NStr::DebugTrace( "BK_HR_TRACE: candidate uid %d at (%.0f,%.0f) party %d player %d artillery %d check %d",
+				(*iter)->GetUniqueId(), (*iter)->GetCenter().x, (*iter)->GetCenter().y,
+				int( (*iter)->GetParty() ), int( (*iter)->GetPlayer() ), int( (*iter)->GetStats()->IsArtillery() ), int( CheckArtillery( *iter ) ) );
 		if ( CheckArtillery( *iter ) )
 			pArtillerys->push_back( static_cast<CArtillery*>(*iter));
 	}	

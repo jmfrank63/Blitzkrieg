@@ -84,6 +84,7 @@ void CBuildingStorage::GetNewUnitInfo( SNewUnitInfo *pNewUnitInfo )
 
 	pNewUnitInfo->nPlayer = GetPlayer();
 	pNewUnitInfo->eDipl = theDipl.GetDiplStatus( theDipl.GetMyNumber(), pNewUnitInfo->nPlayer );
+	pNewUnitInfo->bSelectable = IsSelectable() ? 1 : 0;
 }
 void CBuildingStorage::TakeDamage( const float fDamage, const bool bFromExplosion, const int nPlayerOfShoot, CAIUnit *pShotUnit )
 {

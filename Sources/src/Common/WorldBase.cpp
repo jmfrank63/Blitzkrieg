@@ -771,6 +771,8 @@ void CWorldBase::AIUpdateRemoveObjects( const NTimer::STime &currTime )
 	{
 		if ( SMapObject *pMO = FindByAI(ppObjects[i]) )
 		{
+			if ( getenv( "BK_AUTO_UI" ) != 0 )
+				NStr::DebugTrace( "BK_REMOVE_TRACE: unit %s removed", pMO->pDesc->szKey.c_str() );
 			if ( pMO->GetDesc()->eGameType == SGVOGT_UNIT ) 
 			{
 				IMOUnit *pMOUnit = static_cast<IMOUnit*>(pMO);
@@ -822,6 +824,20 @@ void CWorldBase::AIUpdateNewUnits( const NTimer::STime &currTime )
 			NI_ASSERT_SLOW_T( dynamic_cast<IMOSelectable*>(pMO) != 0, NStr::Format("Object of type \"%s\" (AI type \"%s\") is not a IMOSelectable - wrong diplomacy update", typeid(*pMO).name(), typeid(*(pMO->pAIObj)).name()) );
 			if ( dynamic_cast<IMOSelectable*>(pMO) != 0 ) 
 				static_cast<IMOSelectable*>(pMO)->AIUpdateDiplomacy( SAINotifyDiplomacy(info.eDipl, pMO->GetAIObj(), info.nPlayer ) );
+		}
+		// A unit recreated after its client object was dropped (it left the war
+		// fog and came back) starts from the constructor's bCanSelect false: the
+		// SELECTABLE_CHANGED the capture fired while no object existed found no
+		// map object and was dropped (AIUpdateActions' FindByAI continue). The
+		// creation info carries the AI's current answer, so the recreated unit
+		// is clickable from its first frame - a captured gun answers clicks.
+		if ( info.bSelectable != 0 && dynamic_cast<IMOSelectable*>(pMO) != 0 )
+		{
+			if ( getenv( "BK_AUTO_UI" ) != 0 )
+				NStr::DebugTrace( "BK_RECREATED_TRACE: %s recreated with bSelectable %d", pMO->pDesc->szKey.c_str(), info.bSelectable );
+			SAINotifyAction action( ACTION_NOTIFY_SELECTABLE_CHANGED, info.pObj );
+			action.nParam = info.bSelectable;
+			static_cast<IMOSelectable*>(pMO)->AIUpdateActions( action, currTime, pVOB, pScene, pAckManager );
 		}
 		if ( pMO->GetDesc()->eGameType == SGVOGT_UNIT )
 		{

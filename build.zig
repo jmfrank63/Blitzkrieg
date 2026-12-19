@@ -3191,6 +3191,29 @@ pub fn build(b: *std.Build) void {
     replay_game_step.dependOn(&replay_game_tests.step);
     if (test_mode == .run) replay_game_step.dependOn(&replay_game_run.step);
 
+    // The BK-3 capture on the real Game (tools/zig/bk3_capture_game_reads_it.zig):
+    // tutorial 6's unmanned depot Pak40, captured by the supply truck's human
+    // resupply, ends player 0 and selectable, the pick lists it, and a click
+    // selects it (the maintainer's review of 2026-12-11: the captured AT gun
+    // answered no click). Desktop and GPU, so not part of `test`.
+    const bk3_capture_module = b.createModule(.{
+        .root_source_file = b.path("tools/zig/bk3_capture_game_reads_it.zig"),
+        .target = target,
+        .optimize = .debug,
+    });
+    if (target.result.abi == .msvc) {
+        addMsvcLibraryPaths(b, bk3_capture_module, toolchain);
+    }
+    const bk3_capture_tests = b.addTest(.{ .root_module = bk3_capture_module });
+    const bk3_capture_run = b.addRunArtifact(bk3_capture_tests);
+    bk3_capture_run.setCwd(b.path("."));
+    bk3_capture_run.setEnvironmentVariable("BK_BK3_GAME", rootPath(b, b.fmt("{s}/{s}", .{ stage_root, stage_game_name })));
+    bk3_capture_run.has_side_effects = true;
+    bk3_capture_run.step.dependOn(install_game_step);
+    const bk3_capture_step = b.step("bk3-capture-game-reads-it", "Capture tutorial 6's unmanned depot Pak40 with the supply truck's human resupply on the real Game and prove the captured gun is player 0, selectable, picked, and selected by a click");
+    bk3_capture_step.dependOn(&bk3_capture_tests.step);
+    if (test_mode == .run) bk3_capture_step.dependOn(&bk3_capture_run.step);
+
     // The replay input audit's trap on the real Game (tools/zig/replay_rng_audit.zig):
     // a mission with orders, Call HQ and a save, recorded and played back by a
     // debug Game with BK_RNG_AUDIT=1, must draw from the AI's random generator

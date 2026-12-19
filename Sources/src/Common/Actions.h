@@ -308,20 +308,24 @@ struct SNewUnitInfo : public SAINotifyPlacement
 	EDiplomacyInfo eDipl;									// diplomacy settings
 	int nPlayer;
 	int nFrameIndex;											// frame index for static objects
-	SNewUnitInfo() : fResize( 0.0f ), fHitPoints( 0.0f ), fMorale( 0.0f ), dbID( 0 ), eDipl( EDI_ENEMY ), nPlayer( 0 ), nFrameIndex( 0 ) {  }
+	int bSelectable;											// the AI's IsSelectable at the moment of the (re)creation: a unit whose
+                                        // client object was dropped by the war fog and recreated must come back
+                                        // with the selectable state it already has, or a captured gun stays dead
+                                        // to clicks - its SELECTABLE_CHANGED fired while no object existed
+	SNewUnitInfo() : fResize( 0.0f ), fHitPoints( 0.0f ), fMorale( 0.0f ), dbID( 0 ), eDipl( EDI_ENEMY ), nPlayer( 0 ), nFrameIndex( 0 ), bSelectable( 0 ) {  }
 
 	virtual void Pack( IDataStream *pStream ) const
 	{
 		SAINotifyPlacement::Pack( pStream );		
 		CStreamAccessor stream( pStream );
-		stream << nFrameIndex << dbID << fResize << eDipl << fHitPoints << fMorale << nPlayer;
+		stream << nFrameIndex << dbID << fResize << eDipl << fHitPoints << fMorale << nPlayer << bSelectable;
 	}
 	
 	virtual void Recall( IDataStream *pStream )
 	{
 		SAINotifyPlacement::Recall( pStream );
 		CStreamAccessor stream( pStream );
-		stream >> nFrameIndex >> dbID >> fResize >> eDipl >> fHitPoints >> fMorale >> nPlayer;
+		stream >> nFrameIndex >> dbID >> fResize >> eDipl >> fHitPoints >> fMorale >> nPlayer >> bSelectable;
 	}
 };
 
