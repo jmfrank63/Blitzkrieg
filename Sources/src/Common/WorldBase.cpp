@@ -831,14 +831,9 @@ void CWorldBase::AIUpdateNewUnits( const NTimer::STime &currTime )
 		// map object and was dropped (AIUpdateActions' FindByAI continue). The
 		// creation info carries the AI's current answer, so the recreated unit
 		// is clickable from its first frame - a captured gun answers clicks.
-		if ( info.bSelectable != 0 && dynamic_cast<IMOSelectable*>(pMO) != 0 )
-		{
-			if ( getenv( "BK_AUTO_UI" ) != 0 )
-				NStr::DebugTrace( "BK_RECREATED_TRACE: %s recreated with bSelectable %d", pMO->pDesc->szKey.c_str(), info.bSelectable );
-			SAINotifyAction action( ACTION_NOTIFY_SELECTABLE_CHANGED, info.pObj );
-			action.nParam = info.bSelectable;
-			static_cast<IMOSelectable*>(pMO)->AIUpdateActions( action, currTime, pVOB, pScene, pAckManager );
-		}
+		// Set directly: a SAINotifyAction would take the action type as a BYTE
+		// and cut 0x261 down to 0x61, dispatching a different notify.
+		pMO->bCanSelect = info.bSelectable != 0;
 		if ( pMO->GetDesc()->eGameType == SGVOGT_UNIT )
 		{
 			const SUnitBaseRPGStats *pRPG = static_cast<const SUnitBaseRPGStats*>( pMO->pRPG.GetPtr() );
