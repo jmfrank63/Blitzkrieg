@@ -68,8 +68,10 @@ void CStreamFadeOff::Clear()
 
 void CStreamFadeOff::Fade( const unsigned int nTimeToFade )
 {
-	if ( !pSFX ) return;
-	NI_ASSERT_T( nTimeToFade != 0, "cannot fade with zero or negative time" );
+	// A zero fade time (no sound device: the stream is off, there is nothing
+	// to fade) would divide by zero below - skip the fade entirely.
+	if ( !pSFX || nTimeToFade == 0 )
+		return;
 	Clear();
 	fVolume = pSFX->GetStreamVolume();
 	fVolumeSpeed = fVolume / nTimeToFade;

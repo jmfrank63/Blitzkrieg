@@ -23,6 +23,11 @@ void CUIScrollTextBox::SetWindowText( int nState, const WORD *pszText )
 	int nNumLines = states[nState].pGfxText->GetNumLines();					//����� ����� �����
 	
 	int nLineHeigth = states[nState].pGfxText->GetLineSpace();			//������ ����� �������
+	// The metrics come from whatever font state the loaded save restored -
+	// a zero or garbage line space must not overflow the lines count
+	// (UBSan: a float outside int's range, abort at the first present).
+	if ( nLineHeigth <= 0 )
+		nLineHeigth = 1;
 	int nNumberOfScreenStrings = ( wndRect.Height() - nTopSpace - nBottomSpace ) / nLineHeigth;		//���������� �������, ������������ �� ������ ��������
 
 	if ( !bScrollBarAlwaysVisible )
@@ -39,6 +44,11 @@ void CUIScrollTextBox::SetWindowText( int nState, const WORD *pszText )
 	nNumLines = states[nState].pGfxText->GetNumLines();							//����� ����� �����
 
 	nLineHeigth = states[nState].pGfxText->GetLineSpace();					//������ ����� �������
+	// The metrics come from whatever font state the loaded save restored -
+	// a zero or garbage line space must not overflow the lines count
+	// (UBSan: a float outside int's range, abort at the first present).
+	if ( nLineHeigth <= 0 )
+		nLineHeigth = 1;
 	nNumberOfScreenStrings = ( wndRect.Height() - nTopSpace - nBottomSpace ) / nLineHeigth;				//���������� �������, ������������ �� ������ ��������
 	if ( !nNumberOfScreenStrings )
 		nNumberOfScreenStrings++;																			//����� �� ���� ������� �� ����

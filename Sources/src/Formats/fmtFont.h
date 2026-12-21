@@ -46,13 +46,21 @@ struct SFontFormat
 	}
 	const SCharDesc& GetChar( const WORD c ) const
 	{
+		// A nothing-glyph for the cases below: zero rect and advances, so the
+		// character lays out as a zero-width space.
+		static const SCharDesc emptyDesc = { };
 		CCharacterMap::const_iterator pos = chars.find( c );
 		if ( pos == chars.end() )
-		{
 			pos = chars.find( metrics.wDefaultChar );
-			NI_ASSERT_SLOW_TF( pos != chars.end(), NStr::Format( "Can't find character code %d and default code %d in the font (%d)", c, metrics.wDefaultChar, metrics.nHeight ), return chars.begin()->second );
-		}
-		return pos->second;
+		if ( pos != chars.end() )
+			return pos->second;
+		// The character and the font's default are both absent: a glyph this
+		// font lacks (text restored from a save made in another language, for
+		// one). Draw the nothing-glyph instead of dereferencing the map's end.
+		if ( !chars.empty() )
+			return chars.begin()->second;
+		NI_ASSERT_TF( false, NStr::Format( "GetChar: no character %d, no default %d, the font (%d) has no glyphs", c, metrics.wDefaultChar, metrics.nHeight ), return emptyDesc );
+		return emptyDesc;
 	}
 	float GetKern( WORD wLastChar, WORD wCurrChar ) const
 	{
