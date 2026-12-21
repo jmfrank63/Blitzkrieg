@@ -9,8 +9,13 @@ name: Cross-platform validation
 # at the loader (VK_DRIVER_FILES=lvp) and the allocator (no stack capture on
 # the DWARF platforms).
 on:
+  # Feature branches get their validation through the pull_request event
+  # (it fires on every push to a PR branch and runs the whole matrix); a
+  # branch push itself starting the pipeline again only doubled every job
+  # on the PR's check list, with the Windows and macOS product jobs skipped
+  # there by their own platform conditions.
   push:
-    branches: [main, 'feat/**', 'fix/**']
+    branches: [main]
   pull_request:
     branches: [main]
   workflow_dispatch:
