@@ -115,9 +115,16 @@ public:
 		: areaMap( SConsts::STATIC_OBJ_CELL ), containersAreaMap( SConsts::STATIC_CONTAINER_OBJ_CELL ),
 			obstacles( SConsts::STATIC_OBJ_CELL ), bIterCreated( false ) { }
 	void Init( const int nMapTileSizeX, const int nMapTileSizeY );
-	void Clear() 
-	{ 
-		DestroyContents(); 
+	void Clear()
+	{
+		// The full entrenchments are only held here; releasing them first,
+		// while the world they were built in is still alive, keeps their
+		// teardown inside this clear. Left for this class's destructor at
+		// process exit, the refs would release into objects the world
+		// teardown had already destroyed (UBSan panic in list::_Tidy at
+		// exit after a save-load round trip).
+		entrenchments.clear();
+		DestroyContents();
 	}
 
 	void RecalcPassabilityForPlayer( CArray2D<BYTE> *array, const int nParty );

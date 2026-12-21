@@ -66,16 +66,12 @@ void NGlobalObjects::Clear()
 	pThePlanePathFinder = 0;
 	pTheTrainPathFinder = 0;
 
-	// The static objects hold CObj references to entrenchments that live in
-	// the registries cleared below (units, updater): releasing them after
-	// those registries destroyed the objects touches freed memory (the UBSan
-	// abort at exit after a save-load round trip). Clear them first.
-	theStatObjs.Clear();
 	theGraveyard.Clear();
 	theStaticMap.Clear();
 	theGroupLogic.Clear();
 	units.Clear();
 	updater.Clear();
+	theStatObjs.Clear();
 	theHitsStore.Clear();
 	theDipl.Clear();
 	theWarFog.Clear();
