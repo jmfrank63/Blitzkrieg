@@ -771,6 +771,8 @@ void CWorldBase::AIUpdateRemoveObjects( const NTimer::STime &currTime )
 	{
 		if ( SMapObject *pMO = FindByAI(ppObjects[i]) )
 		{
+			if ( getenv( "BK_AUTO_UI" ) != 0 )
+				NStr::DebugTrace( "BK_REMOVE_TRACE: unit %s removed", pMO->pDesc->szKey.c_str() );
 			if ( pMO->GetDesc()->eGameType == SGVOGT_UNIT ) 
 			{
 				IMOUnit *pMOUnit = static_cast<IMOUnit*>(pMO);
@@ -823,6 +825,15 @@ void CWorldBase::AIUpdateNewUnits( const NTimer::STime &currTime )
 			if ( dynamic_cast<IMOSelectable*>(pMO) != 0 ) 
 				static_cast<IMOSelectable*>(pMO)->AIUpdateDiplomacy( SAINotifyDiplomacy(info.eDipl, pMO->GetAIObj(), info.nPlayer ) );
 		}
+		// A unit recreated after its client object was dropped (it left the war
+		// fog and came back) starts from the constructor's bCanSelect false: the
+		// SELECTABLE_CHANGED the capture fired while no object existed found no
+		// map object and was dropped (AIUpdateActions' FindByAI continue). The
+		// creation info carries the AI's current answer, so the recreated unit
+		// is clickable from its first frame - a captured gun answers clicks.
+		// Set directly: a SAINotifyAction would take the action type as a BYTE
+		// and cut 0x261 down to 0x61, dispatching a different notify.
+		pMO->bCanSelect = info.bSelectable != 0;
 		if ( pMO->GetDesc()->eGameType == SGVOGT_UNIT )
 		{
 			const SUnitBaseRPGStats *pRPG = static_cast<const SUnitBaseRPGStats*>( pMO->pRPG.GetPtr() );

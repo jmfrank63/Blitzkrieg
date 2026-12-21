@@ -1354,7 +1354,7 @@ int RunGame( const BkGameLaunchInfo &launch )
 			// cancel | shot (raw RGBA dump of the frame) | exit | msg=<id> |
 			// cmd=<id> | click=<x>x<y> | hover=<x>x<y> (park the cursor there and
 			// hold it, which is what a tooltip waits for) |
-			// key=<UP|DOWN|LEFT|RIGHT|TAB|ENTER|ESC|SPACE|.|COMMA>
+			// key=<UP|DOWN|LEFT|RIGHT|TAB|ENTER|ESC|SPACE|.|COMMA|A..Z>
 			// (a real key press through the bind chain) | clip=<utf8> (set the
 			// clipboard) | paste (press the real Cmd+V chord) | text=<utf8> (typed into
 			// the focused edit box through the platform text path; no commas or
@@ -1369,6 +1369,9 @@ int RunGame( const BkGameLaunchInfo &launch )
 			// world=<Command>(<args>) (a world console command, e.g. the
 			// TraceSelection and TraceContainers dumps of CWorldClient::Update) |
 			// blur=<ms> (the window loses the focus for ms of wall time).
+			// A comma inside parentheses stays within its entry (the world and
+			// lua argument lists take commas; the scan skips them), so
+			// world=TracePick(511,383) is one entry.
 			// An entry keyed g<ms> instead of a frame fires once, ms of game time
 			// after the entry before it has run, counted from the start of a new
 			// game when one starts in between (game time going back is a mission
@@ -1491,8 +1494,23 @@ int RunGame( const BkGameLaunchInfo &launch )
 				for ( size_t nPos = 0; nPos < szSchedule.size(); )
 				{
 					const size_t nEntryPos = nPos;
-					size_t nEnd = szSchedule.find( ',', nPos );
-					if ( nEnd == std::string::npos ) nEnd = szSchedule.size();
+					// The comma separates entries, but a comma inside parentheses
+					// belongs to the entry's own argument list (world=TracePick(511,383),
+					// lua=ChangePlayer(1001,0)) - the scan keeps those for the action.
+					size_t nEnd = nPos;
+					int nScheduleParens = 0;
+					while ( nEnd < szSchedule.size() )
+					{
+						const char cChar = szSchedule[nEnd];
+						if ( cChar == '(' )
+							++nScheduleParens;
+						else if ( cChar == ')' )
+							--nScheduleParens;
+						else if ( cChar == ',' && nScheduleParens <= 0 )
+							break;
+						++nEnd;
+					}
+					if ( nEnd > szSchedule.size() ) nEnd = szSchedule.size();
 					const std::string szEntry = szSchedule.substr( nPos, nEnd - nPos );
 					nPos = nEnd + 1;
 					const size_t nColon = szEntry.find( ':' );
@@ -1867,6 +1885,12 @@ int RunGame( const BkGameLaunchInfo &launch )
 							{ "UP", 0xc8 }, { "DOWN", 0xd0 }, { "LEFT", 0xcb }, { "RIGHT", 0xcd },
 							{ "TAB", 0x0f }, { "ENTER", 0x1c }, { "ESC", 0x01 }, { "SPACE", 0x39 },
 							{ ".", 0x34 }, { "COMMA", 0x33 },		// a comma separates the schedule's entries
+							{ "A", 0x1e }, { "B", 0x30 }, { "C", 0x2e }, { "D", 0x20 }, { "E", 0x12 },
+							{ "F", 0x21 }, { "G", 0x22 }, { "H", 0x23 }, { "I", 0x17 }, { "J", 0x24 },
+							{ "K", 0x25 }, { "L", 0x26 }, { "M", 0x32 }, { "N", 0x31 }, { "O", 0x18 },
+							{ "P", 0x19 }, { "Q", 0x10 }, { "R", 0x13 }, { "S", 0x1f }, { "T", 0x14 },
+							{ "U", 0x16 }, { "V", 0x2f }, { "W", 0x11 }, { "X", 0x2d }, { "Y", 0x15 },
+							{ "Z", 0x2c },
 						};
 						// key=<name>*<frames> holds the key down that many frames (2 without).
 						std::string szKey = szAction.substr( 4 );
