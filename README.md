@@ -156,7 +156,10 @@ Only `x86_64-windows-msvc` needs a Visual Studio installation. Zig supplies its 
 
 5. Connect internet multiplayer through an OpenSpy replacement for GameSpy.
 
-6. Build a utility to convert 32-bit save games to the 64-bit format.
+6. Old save games: the 64-bit build loads the original game's saves as they
+   are (verified with the Steam and GOG installs' chapter-start and
+   mission-start autosaves); only saves from pre-patch 2003 discs (header
+   version below 4) would need a converter, and none have surfaced yet.
 
 7. Continue replacing C++ projects with Zig code, using the StreamIO port as the template.
 
