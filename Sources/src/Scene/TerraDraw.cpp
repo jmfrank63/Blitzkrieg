@@ -44,8 +44,14 @@ bool STerrainCurrMeshData::Draw( IGFX *pGFX, IGFXTexture *pTileset, IGFXTexture 
 	}
 	if ( !mshBaseCrosses.IsEmpty() )
 	{
-		pGFX->SetTexture( 1, pCrosset );
+		// Effect selection BEFORE the stage-0 bind: SetShadingEffect( 100 )
+		// resets the sticky sampler to point, and the bind that follows
+		// re-asserts SetTexture's fractional-zoom override for this effect.
+		// Bound first, the draw would run with the point the selection
+		// restored, not with the sampler the bind had chosen.
 		pGFX->SetShadingEffect( 100 );
+		pGFX->SetTexture( 0, pTileset );
+		pGFX->SetTexture( 1, pCrosset );
 		DrawTemp( pGFX, mshBaseCrosses.vertices, mshBaseCrosses.indices );
 	}
 	if ( !mshCrossLayers.empty() )
@@ -53,13 +59,13 @@ bool STerrainCurrMeshData::Draw( IGFX *pGFX, IGFXTexture *pTileset, IGFXTexture 
 		pGFX->SetTexture( 1, pCrosset );
 		for ( std::vector<SCrossesLayer>::const_iterator layer = mshCrossLayers.begin(); layer != mshCrossLayers.end(); ++layer )
 		{
-			pGFX->SetTexture( 0, pTileset );
 			pGFX->SetShadingEffect( 100 );
+			pGFX->SetTexture( 0, pTileset );
 			DrawTemp( pGFX, layer->mshCrosses.vertices, layer->mshCrosses.indices );
 			if ( !layer->mshNoises.IsEmpty() && bEnableNoise )
 			{
-				pGFX->SetTexture( 0, pNoise );
 				pGFX->SetShadingEffect( 104 );
+				pGFX->SetTexture( 0, pNoise );
 				DrawTemp( pGFX, layer->mshNoises.vertices, layer->mshNoises.indices );
 			}
 		}

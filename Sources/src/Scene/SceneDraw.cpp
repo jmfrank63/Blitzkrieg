@@ -1371,11 +1371,15 @@ bool DrawComplexSpritesPack( const std::vector<const SComplexSpriteInfo*> &sprit
 	float fTexInsetX = 0, fTexInsetY = 0;
 	if ( sprites[0]->pTexture != 0 )
 	{
-		// Shift vs inset: same reasoning as DrawSingleSpritesPack above.
+		// Shift vs inset: same reasoning as DrawSingleSpritesPack above. The
+		// complex sprites share the terra-object pass (bridges and
+		// fortifications sit in the same visitor list), so the pass flag
+		// belongs here too - under 308's linear filter the point-era shift
+		// would bleed their atlas neighbours into each other.
 		const float fTexelX = 1.0f / float( sprites[0]->pTexture->GetSizeX(0) );
 		const float fTexelY = 1.0f / float( sprites[0]->pTexture->GetSizeY(0) );
 		fScrDiff = -0.5f;
-		if ( g_bShadowSpritePass && bFractionalScale )
+		if ( ( g_bShadowSpritePass || g_bTerraSpritePass ) && bFractionalScale )
 		{
 			fTexInsetX = 0.5f * fTexelX;
 			fTexInsetY = 0.5f * fTexelY;

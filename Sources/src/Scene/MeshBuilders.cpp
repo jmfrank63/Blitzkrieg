@@ -117,19 +117,9 @@ void CreateTiles( const float fX, const float fY,
 		}
 	}
 }
-// One mask-cell corner UV moved half a texel toward the cell centre (the
-// centre of the four corner maps), for the linear-sampled cross pass.
-static CVec2 InsetMaskUV( const CVec2 *maps, int k, float insU, float insV )
-{
-	const float cU = 0.25f * ( maps[0].x + maps[1].x + maps[2].x + maps[3].x );
-	const float cV = 0.25f * ( maps[0].y + maps[1].y + maps[2].y + maps[3].y );
-	return CVec2( maps[k].x + ( cU > maps[k].x ? insU : -insU ),
-				  maps[k].y + ( cV > maps[k].y ? insV : -insV ) );
-}
 void CreateCrosses( const float fX, const float fY, const STerrainPatchInfo &patch, const STerrainInfo &info,
 									  const STilesetDesc &tileset, const SCrossetDesc &crosset, 
-										const float fNoiseSizeX, const float fNoiseSizeY, struct STerrainPatch *pPatch,
-										const float fCrossetSizeX, const float fCrossetSizeY, const bool bFractionalScale )
+										const float fNoiseSizeX, const float fNoiseSizeY, struct STerrainPatch *pPatch )
 {
 	if ( !patch.HasCrosses() )
 		return;
@@ -140,14 +130,6 @@ void CreateCrosses( const float fX, const float fY, const STerrainPatchInfo &pat
 	const float fTileSize = 32;
 	const float fNoiseRcprX = 1.0f / fNoiseSizeX;
 	const float fNoiseRcprY = 1.0f / fNoiseSizeY;
-	// The mask UVs inset half a texel toward the cell centre when the pass
-	// samples linearly (a fractional world zoom; SetTexture keys the filter
-	// and this build keys the inset on the same predicate), so a filtered
-	// tap cannot reach the neighbouring mask cell - the bleed that pinned
-	// effect 100 to point sampling. At whole zooms the inset is zero and
-	// the point filter samples the texel centres as before.
-	const float fInsU = bFractionalScale ? 0.5f / fCrossetSizeX : 0.0f;
-	const float fInsV = bFractionalScale ? 0.5f / fCrossetSizeY : 0.0f;
 	Reserve( pPatch->basecrossverts, patch.basecrosses.size()*4 );
 	for ( STerrainPatchInfo::CCrossesList::const_iterator it = patch.basecrosses.begin(); it != patch.basecrosses.end(); ++it )
 	{
@@ -158,21 +140,18 @@ void CreateCrosses( const float fX, const float fY, const STerrainPatchInfo &pat
 		const int nMapX1 = nMapX + 1;
 		const CVec2 *maps = tileset.tilemaps[it->tile].maps;
 		const CVec2 *maskmaps = crosset.tilemaps[it->cross].maps;
-		CVec2 masks[4];
-		for ( int nCorner = 0; nCorner < 4; ++nCorner )
-			masks[nCorner] = InsetMaskUV( maskmaps, nCorner, fInsU, fInsV );
 		STerrainPatch::SVertex1 *pVerts = ResizeToAdd( pPatch->basecrossverts, 4 );
 		pVerts->Setup( MAKE_COORD_X1, MAKE_COORD_Y1, 1, 1, MakeShade(heights[nMapY][nMapX].shade), 
-									 TILE_MAP( 0 ).u, TILE_MAP( 0 ).v, masks[0].x, masks[0].y );
+									 TILE_MAP( 0 ).u, TILE_MAP( 0 ).v, maskmaps[0].u, maskmaps[0].v );
 		++pVerts;
 		pVerts->Setup( MAKE_COORD_X2, MAKE_COORD_Y2, 1, 1, MakeShade(heights[nMapY][nMapX1].shade), 
-									 TILE_MAP( 1 ).u, TILE_MAP( 1 ).v, masks[1].x, masks[1].y );
+									 TILE_MAP( 1 ).u, TILE_MAP( 1 ).v, maskmaps[1].u, maskmaps[1].v );
 		++pVerts;
 		pVerts->Setup( MAKE_COORD_X3, MAKE_COORD_Y3, 1, 1, MakeShade(heights[nMapY1][nMapX].shade), 
-									 TILE_MAP( 2 ).u, TILE_MAP( 2 ).v, masks[2].x, masks[2].y );
+									 TILE_MAP( 2 ).u, TILE_MAP( 2 ).v, maskmaps[2].u, maskmaps[2].v );
 		++pVerts;
 		pVerts->Setup( MAKE_COORD_X4, MAKE_COORD_Y4, 1, 1, MakeShade(heights[nMapY1][nMapX1].shade), 
-									 TILE_MAP( 3 ).u, TILE_MAP( 3 ).v, masks[3].x, masks[3].y );
+									 TILE_MAP( 3 ).u, TILE_MAP( 3 ).v, maskmaps[3].u, maskmaps[3].v );
 		++pVerts;
 	}
 	Reserve( pPatch->noiseverts, patch.noisecrosses.size()*4 );
@@ -215,45 +194,39 @@ void CreateCrosses( const float fX, const float fY, const STerrainPatchInfo &pat
 			const CVec2 *maskmaps = crosset.tilemaps[it->cross].maps;
 			const float fPosY = ( fStartY + i ) * fTileSize;
 			const float fPosX = ( fStartX + j ) * fTileSize;
-			CVec2 masks[4];
-			for ( int nCorner = 0; nCorner < 4; ++nCorner )
-				masks[nCorner] = InsetMaskUV( maskmaps, nCorner, fInsU, fInsV );
 			if ( it->flags & SCrossTileInfo::CROSS ) 
 			{
 				STerrainPatch::SVertex1 *pVerts = ResizeToAdd( pPatch->layercrossverts[nLayer], 4 );
 				pVerts->Setup( MAKE_COORD_X1, MAKE_COORD_Y1, 1, 1, MakeShade(heights[nMapY][nMapX].shade), 
-											 TILE_MAP( 0 ).u, TILE_MAP( 0 ).v, masks[0].x, masks[0].y );
+											 TILE_MAP( 0 ).u, TILE_MAP( 0 ).v, maskmaps[0].u, maskmaps[0].v );
 				++pVerts;
 				pVerts->Setup( MAKE_COORD_X2, MAKE_COORD_Y2, 1, 1, MakeShade(heights[nMapY][nMapX1].shade), 
-											 TILE_MAP( 1 ).u, TILE_MAP( 1 ).v, masks[1].x, masks[1].y );
+											 TILE_MAP( 1 ).u, TILE_MAP( 1 ).v, maskmaps[1].u, maskmaps[1].v );
 				++pVerts;
 				pVerts->Setup( MAKE_COORD_X3, MAKE_COORD_Y3, 1, 1, MakeShade(heights[nMapY1][nMapX].shade), 
-											 TILE_MAP( 2 ).u, TILE_MAP( 2 ).v, masks[2].x, masks[2].y );
+											 TILE_MAP( 2 ).u, TILE_MAP( 2 ).v, maskmaps[2].u, maskmaps[2].v );
 				++pVerts;
 				pVerts->Setup( MAKE_COORD_X4, MAKE_COORD_Y4, 1, 1, MakeShade(heights[nMapY1][nMapX1].shade), 
-											 TILE_MAP( 3 ).u, TILE_MAP( 3 ).v, masks[3].x, masks[3].y );
+											 TILE_MAP( 3 ).u, TILE_MAP( 3 ).v, maskmaps[3].u, maskmaps[3].v );
 				++pVerts;
 			}
 			if ( it->flags == SCrossTileInfo::MIXED )
 			{
 				const float fPosY = ( fStartY + i ) * fTileSize;
 				const float fPosX = ( fStartX + j ) * fTileSize;
-				CVec2 masks[4];
-				for ( int nCorner = 0; nCorner < 4; ++nCorner )
-					masks[nCorner] = InsetMaskUV( maskmaps, nCorner, fInsU, fInsV );
 
 				STerrainPatch::SVertex1 *pVerts = ResizeToAdd( pPatch->layernoiseverts[nLayer], 4 );
 				pVerts->Setup( MAKE_COORD_X1, MAKE_COORD_Y1, 1, 1, 0xffffffff, 
-											 MAKE_NOISE_X1, MAKE_NOISE_Y1, masks[0].x, masks[0].y );
+											 MAKE_NOISE_X1, MAKE_NOISE_Y1, maskmaps[0].u, maskmaps[0].v );
 				++pVerts;
 				pVerts->Setup( MAKE_COORD_X2, MAKE_COORD_Y2, 1, 1, 0xffffffff, 
-											 MAKE_NOISE_X2, MAKE_NOISE_Y2, masks[1].x, masks[1].y );
+											 MAKE_NOISE_X2, MAKE_NOISE_Y2, maskmaps[1].u, maskmaps[1].v );
 				++pVerts;
 				pVerts->Setup( MAKE_COORD_X3, MAKE_COORD_Y3, 1, 1, 0xffffffff, 
-											 MAKE_NOISE_X3, MAKE_NOISE_Y3, masks[2].x, masks[2].y );
+											 MAKE_NOISE_X3, MAKE_NOISE_Y3, maskmaps[2].u, maskmaps[2].v );
 				++pVerts;
 				pVerts->Setup( MAKE_COORD_X4, MAKE_COORD_Y4, 1, 1, 0xffffffff, 
-											 MAKE_NOISE_X4, MAKE_NOISE_Y4, masks[3].x, masks[3].y );
+											 MAKE_NOISE_X4, MAKE_NOISE_Y4, maskmaps[3].u, maskmaps[3].v );
 				++pVerts;
 			}
 		}

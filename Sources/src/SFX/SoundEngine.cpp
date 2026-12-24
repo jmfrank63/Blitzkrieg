@@ -668,6 +668,12 @@ int CSoundEngine::operator&( IStructureSaver &ss )
 	if ( saver.IsReading() )
 	{
 		CloseStreaming();
+		// The stream fade's worker steps the shared stream fields below
+		// (fStreamCurrentVolume and friends): stop it before any field
+		// restores, or a fade running across the save races the values
+		// being written back. Its own operator& keeps its Clear() for the
+		// writing path; here the worker must already be down.
+		streamFadeOff.Clear();
 		// The loaded world knows nothing of the voices still sounding — stop
 		// them before dropping the maps, or looping ones survive the load. The
 		// backend sweep also kills voices the maps already lost track of.

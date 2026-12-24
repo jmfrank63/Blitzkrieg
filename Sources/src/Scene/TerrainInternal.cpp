@@ -405,14 +405,8 @@ void CTerrain::MovePatch( int nX, int nY, const STerrainPatchInfo &patch, STerra
 	const float fTilesetSizeY = pTileset->GetSizeY( 0 );
 	const float fCrossetSizeX = pCrosset->GetSizeX( 0 );
 	const float fCrossetSizeY = pCrosset->GetSizeY( 0 );
-	// The cross pass samples linearly exactly at a fractional world zoom
-	// (GraphicsEngineGpu SetTexture, effect 100), so the mask UVs inset
-	// exactly then too - one predicate on both sides.
-	const bool bFractionalScale = fabsf( NSceneScreenScale::GetGameplayScale( pGFX->GetScreenRect() )
-		- floorf( NSceneScreenScale::GetGameplayScale( pGFX->GetScreenRect() ) + 0.5f ) ) > 0.001f;
 	CreateTiles( nX, nY, patch, terrainInfo, tilesetDesc, nNoiseSizeX, nNoiseSizeY, pPatch );
-	CreateCrosses( nX, nY, patch, terrainInfo, tilesetDesc, crossetDesc, nNoiseSizeX, nNoiseSizeY, pPatch,
-		fCrossetSizeX, fCrossetSizeY, bFractionalScale );
+	CreateCrosses( nX, nY, patch, terrainInfo, tilesetDesc, crossetDesc, nNoiseSizeX, nNoiseSizeY, pPatch );
 	MoveWarFogPatch( nX, nY, pPatch );
 }
 void CTerrain::MoveWarFogPatch( int nX, int nY, STerrainPatch *pPatch )

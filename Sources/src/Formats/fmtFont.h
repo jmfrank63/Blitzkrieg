@@ -58,14 +58,10 @@ struct SFontFormat
 			return pos->second;
 		// The character, the font's default and '?' are all absent: a glyph
 		// this font lacks (text restored from a save made in another
-		// language, for one). Draw the nothing-glyph instead of
-		// dereferencing the map's end or substituting an arbitrary letter.
-		if ( !chars.empty() )
-		{
-			NI_ASSERT_TF( false, NStr::Format( "GetChar: no character %d, no default %d, %d glyphs in the font (%d)", c, metrics.wDefaultChar, int( chars.size() ), metrics.nHeight ), return chars.begin()->second );
-			return chars.begin()->second;
-		}
-		NI_ASSERT_TF( false, NStr::Format( "GetChar: the font (%d) has no glyphs", metrics.nHeight ), return emptyDesc );
+		// language, for one). Draw the nothing-glyph - zero width, nothing
+		// rendered - rather than dereferencing the map's end or substituting
+		// an arbitrary letter that would lie about the text.
+		NI_ASSERT_TF( false, NStr::Format( "GetChar: no character %d, no default %d, %d glyphs in the font (%d)", c, metrics.wDefaultChar, int( chars.size() ), metrics.nHeight ), return emptyDesc );
 		return emptyDesc;
 	}
 	float GetKern( WORD wLastChar, WORD wCurrChar ) const
