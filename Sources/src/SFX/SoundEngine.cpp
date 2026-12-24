@@ -672,7 +672,8 @@ int CSoundEngine::operator&( IStructureSaver &ss )
 		// SetChannelVolume() while CloseStreaming() tears the same backend
 		// channel down: stop the worker first, then the stream - the same
 		// order the shutdown path takes. The fade's own operator& clears
-		// only on reading, so this is the write-side stop too.
+		// only on reading, so this read path must stop the worker itself
+		// before anything restores.
 		streamFadeOff.Clear();
 		CloseStreaming();
 		// The loaded world knows nothing of the voices still sounding — stop
