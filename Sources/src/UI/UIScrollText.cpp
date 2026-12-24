@@ -26,10 +26,7 @@ void CUIScrollTextBox::SetWindowText( int nState, const WORD *pszText )
 	// The metrics come from whatever font state the loaded save restored -
 	// a zero or garbage line space must not overflow the lines count
 	// (UBSan: a float outside int's range, abort at the first present).
-	if ( nLineHeigth <= 0 )
-		nLineHeigth = 1;
-	if ( nLineHeigth > wndRect.Height() + 1 )
-		nLineHeigth = wndRect.Height() + 1;
+	nLineHeigth = Max( 1, Min( nLineHeigth, int( wndRect.Height() ) + 1 ) );
 	int nNumberOfScreenStrings = ( wndRect.Height() - nTopSpace - nBottomSpace ) / nLineHeigth;		//���������� �������, ������������ �� ������ ��������
 
 	if ( !bScrollBarAlwaysVisible )
@@ -49,10 +46,7 @@ void CUIScrollTextBox::SetWindowText( int nState, const WORD *pszText )
 	// The metrics come from whatever font state the loaded save restored -
 	// a zero or garbage line space must not overflow the lines count
 	// (UBSan: a float outside int's range, abort at the first present).
-	if ( nLineHeigth <= 0 )
-		nLineHeigth = 1;
-	if ( nLineHeigth > wndRect.Height() + 1 )
-		nLineHeigth = wndRect.Height() + 1;
+	nLineHeigth = Max( 1, Min( nLineHeigth, int( wndRect.Height() ) + 1 ) );
 	nNumberOfScreenStrings = ( wndRect.Height() - nTopSpace - nBottomSpace ) / nLineHeigth;				//���������� �������, ������������ �� ������ ��������
 	if ( !nNumberOfScreenStrings )
 		nNumberOfScreenStrings++;																			//����� �� ���� ������� �� ����
@@ -62,8 +56,10 @@ void CUIScrollTextBox::SetWindowText( int nState, const WORD *pszText )
 
 	m_nY = 0;															// do display new text from the beginning
 
-	// The validated line height, not a fresh (possibly garbage) metric.
-	UpdateScrollBar( nMax * nLineHeigth, 0 );
+	// The validated line height, not a fresh (possibly garbage) metric;
+	// the product is computed wide and saturated, the review's finding 4.
+	const __int64 nScrollOffset = __int64( nMax ) * nLineHeigth;
+	UpdateScrollBar( nScrollOffset > 2147483647 ? 2147483647 : int( nScrollOffset ), 0 );
 }
 void CUIScrollTextBox::	UpdateScrollBar( const int nMaxValue, const int nCurValue )
 {

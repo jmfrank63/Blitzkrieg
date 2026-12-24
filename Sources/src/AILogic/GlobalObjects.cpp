@@ -66,7 +66,7 @@ void NGlobalObjects::Clear()
 	pThePlanePathFinder = 0;
 	pTheTrainPathFinder = 0;
 
-	// The static objects hold the only strong refs to full entrenchments;
+	// The static objects hold strong refs (transiently also their creation code) to full entrenchments;
 	// their parts and soldiers live in the registries cleared below, so
 	// the refs must release before those registries destroy anything.
 	theStatObjs.ClearEntrenchments();

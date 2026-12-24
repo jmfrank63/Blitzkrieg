@@ -115,7 +115,7 @@ public:
 		: areaMap( SConsts::STATIC_OBJ_CELL ), containersAreaMap( SConsts::STATIC_CONTAINER_OBJ_CELL ),
 			obstacles( SConsts::STATIC_OBJ_CELL ), bIterCreated( false ) { }
 	void Init( const int nMapTileSizeX, const int nMapTileSizeY );
-	// The full entrenchments are only held here. Releasing them while the
+	// The full entrenchments are held here (and transiently by their creation code). Releasing them while the
 	// world they were built in is still alive keeps their teardown inside
 	// this clear; leaving them for this class's destructor at process
 	// exit releases them into objects the world teardown had already

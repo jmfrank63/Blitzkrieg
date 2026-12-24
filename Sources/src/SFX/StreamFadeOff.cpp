@@ -4,20 +4,27 @@
 int CStreamFadeOff::operator&( IStructureSaver &ss )
 {
 	CSaverAccessor saver = &ss;
+	// A fade running while the game is saved must not race the restore
+	// that resets its flags below: stop the worker before any field
+	// moves.
+	if ( saver.IsReading() )
+		Clear();
 	saver.Add( 1, &fVolume );
 	saver.Add( 3, &fVolumeSpeed );
 	if ( saver.IsReading() )
 	{
-		// A fade running while the game was saved must not outlive the
-		// restore that resets its flags: stop the worker before reading.
-		Clear();
 		InitConsts();
 		bool bRun = true;
 		saver.Add( 4, &bRun );
 		// A save written with the sound off stores a zero speed; resuming
-		// would divide by it and convert an infinity to int (UBSan abort).
+		// would divide by it, and a huge quotient would not fit an int.
+		// Skip the resume unless the saved fade is representable.
 		if ( bRun && fVolumeSpeed > 0.0f && fVolume > 0.0f )
-			Fade( int(fVolume / fVolumeSpeed) );
+		{
+			const float fTime = fVolume / fVolumeSpeed;
+			if ( fTime > 0.0f && fTime < 1.0e9f )
+				Fade( int( fTime ) );
+		}
 	}
 	else if ( IsFading() )
 	{
