@@ -667,13 +667,14 @@ int CSoundEngine::operator&( IStructureSaver &ss )
 
 	if ( saver.IsReading() )
 	{
-		CloseStreaming();
 		// The stream fade's worker steps the shared stream fields below
-		// (fStreamCurrentVolume and friends): stop it before any field
-		// restores, or a fade running across the save races the values
-		// being written back. Its own operator& keeps its Clear() for the
-		// writing path; here the worker must already be down.
+		// (fStreamCurrentVolume and friends) and can still call
+		// SetChannelVolume() while CloseStreaming() tears the same backend
+		// channel down: stop the worker first, then the stream - the same
+		// order the shutdown path takes. The fade's own operator& clears
+		// only on reading, so this is the write-side stop too.
 		streamFadeOff.Clear();
+		CloseStreaming();
 		// The loaded world knows nothing of the voices still sounding — stop
 		// them before dropping the maps, or looping ones survive the load. The
 		// backend sweep also kills voices the maps already lost track of.
