@@ -66,5 +66,7 @@ apps with Dear ImGui (`Sources/editor`) talking to the engine through the C ABI 
 - `main` is protected on GitHub (ruleset "Protect main", 2026-11-07): nothing is pushed to it directly, not even by the
   maintainer. Work on a branch (`feat/...`, `fix/...`, `ci/...`), push it, open a pull request; it merges with a merge commit
   once the "CI result" check (the `result` job of `cross-platform.yml`) is green. Agents may push branches and open PRs.
+- After a merge, delete the branch locally and on the remote, and remove its worktree if it had one - merged branches left
+  behind only clutter the branch list (2026-12-23).
 - Deleting legacy MFC code or shipped binaries is part of a phase's end only after its parity checklist is fully
   verified, and only as the phase context describes.
