@@ -897,12 +897,18 @@ bool STDCALL GraphicsEngineGpu::SetTexture( int stage, IGFXBaseTexture *texture 
     // filter back to point and the scaled-up diamond rendered as blocky
     // pixels. Re-assert the current sticky filter here; the effect change
     // path (setState, SHADE_EFFECT in abi.zig) keeps owning the transitions,
-    // including the special case: sprite shadows (111) under a fractional
-    // world zoom sample linearly regardless, or their dithered alpha clumps
-    // into grey blotches (SceneDraw.cpp, g_bShadowSpritePass, pairs with
-    // half-texel-inset sprite UVs).
+    // including the special cases: sprite shadows (111), the terra-object
+    // pass (308, SceneDraw's winter snow and rock patches - a clone of 3)
+    // and the terrain cross masks (100) under a fractional world zoom sample
+    // linearly regardless, or their dithered alpha clumps into grey blotches
+    // - the cross masks' dark speckle the 2003 originals blended smooth
+    // (SceneDraw.cpp g_bShadowSpritePass and g_bTerraSpritePass and
+    // TerraDraw.cpp's cross pass, each paired with half-texel-inset UVs
+    // taken on the same fractional-scale predicate). Effect 3 itself stays
+    // point: the world sprite quads carry the point-era shift correction,
+    // which bleeds under a linear filter (round-6 grid marks).
     bool bLinear = sampler_linear_;
-    if ( shade_effect_ == 111 && world_zoom_fractional_ )
+    if ( ( shade_effect_ == 111 || shade_effect_ == 308 || shade_effect_ == 100 ) && world_zoom_fractional_ )
         bLinear = true;
     const uint64_t sampler = bLinear ? 2 : 1;
     if ( api_.set_texture_stage )
@@ -1747,7 +1753,7 @@ bool STDCALL GraphicsEngineGpu::SetShadingEffect( int effect )
     // previous effect's filter.
     switch ( effect )
     {
-        case 1: case 3: case 14: case 100: case 111: case 306: case 307: case 400:
+        case 1: case 3: case 14: case 100: case 111: case 308: case 306: case 307: case 400:
             sampler_linear_ = false;
             break;
         case 2: case 4: case 5: case 8: case 9: case 10: case 12: case 15:

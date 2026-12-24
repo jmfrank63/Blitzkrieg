@@ -84,7 +84,8 @@ void CreateTiles( const float fX, const float fY,
 									const float fNoiseSizeX, const float fNoiseSizeY, struct STerrainPatch *pPatch );
 void CreateCrosses( const float fX, const float fY, const STerrainPatchInfo &patch, const STerrainInfo &info,
 										const STilesetDesc &tileset, const SCrossetDesc &crosset, 
-										const float fNoiseSizeX, const float fNoiseSizeY, struct STerrainPatch *pPatch );
+										const float fNoiseSizeX, const float fNoiseSizeY, struct STerrainPatch *pPatch,
+										const float fCrossetSizeX, const float fCrossetSizeY, const bool bFractionalScale );
 void CreateWarFog( const float fX, const float fY, int nStartX, int nStartY, const std::unordered_map<DWORD, DWORD> &visibilities, 
 									 const STerrainInfo &info, struct STerrainPatch *pPatch );
 void CreateMarker( const float fX, const float fY, const std::vector< CTPoint<int> > &marker, const STerrainInfo &info,
