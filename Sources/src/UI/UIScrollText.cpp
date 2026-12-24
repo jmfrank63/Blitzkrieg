@@ -28,6 +28,8 @@ void CUIScrollTextBox::SetWindowText( int nState, const WORD *pszText )
 	// (UBSan: a float outside int's range, abort at the first present).
 	if ( nLineHeigth <= 0 )
 		nLineHeigth = 1;
+	if ( nLineHeigth > wndRect.Height() + 1 )
+		nLineHeigth = wndRect.Height() + 1;
 	int nNumberOfScreenStrings = ( wndRect.Height() - nTopSpace - nBottomSpace ) / nLineHeigth;		//���������� �������, ������������ �� ������ ��������
 
 	if ( !bScrollBarAlwaysVisible )
@@ -49,6 +51,8 @@ void CUIScrollTextBox::SetWindowText( int nState, const WORD *pszText )
 	// (UBSan: a float outside int's range, abort at the first present).
 	if ( nLineHeigth <= 0 )
 		nLineHeigth = 1;
+	if ( nLineHeigth > wndRect.Height() + 1 )
+		nLineHeigth = wndRect.Height() + 1;
 	nNumberOfScreenStrings = ( wndRect.Height() - nTopSpace - nBottomSpace ) / nLineHeigth;				//���������� �������, ������������ �� ������ ��������
 	if ( !nNumberOfScreenStrings )
 		nNumberOfScreenStrings++;																			//����� �� ���� ������� �� ����
@@ -58,7 +62,8 @@ void CUIScrollTextBox::SetWindowText( int nState, const WORD *pszText )
 
 	m_nY = 0;															// do display new text from the beginning
 
-	UpdateScrollBar( nMax * states[nState].pGfxText->GetLineSpace(), 0 );
+	// The validated line height, not a fresh (possibly garbage) metric.
+	UpdateScrollBar( nMax * nLineHeigth, 0 );
 }
 void CUIScrollTextBox::	UpdateScrollBar( const int nMaxValue, const int nCurValue )
 {

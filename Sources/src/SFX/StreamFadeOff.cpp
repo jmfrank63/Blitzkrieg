@@ -8,10 +8,16 @@ int CStreamFadeOff::operator&( IStructureSaver &ss )
 	saver.Add( 3, &fVolumeSpeed );
 	if ( saver.IsReading() )
 	{
+		// A fade running while the game was saved must not outlive the
+		// restore that resets its flags: stop the worker before reading.
+		Clear();
 		InitConsts();
 		bool bRun = true;
 		saver.Add( 4, &bRun );
-		if ( bRun ) Fade( int(fVolume/fVolumeSpeed) );
+		// A save written with the sound off stores a zero speed; resuming
+		// would divide by it and convert an infinity to int (UBSan abort).
+		if ( bRun && fVolumeSpeed > 0.0f && fVolume > 0.0f )
+			Fade( int(fVolume / fVolumeSpeed) );
 	}
 	else if ( IsFading() )
 	{
