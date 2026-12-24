@@ -58,7 +58,7 @@ pub fn alphaRefFor(id: u32) u8 {
         13 => 10,
         12 => 5,
         111, 200 => 50,
-        3, 8, 10, 19, 21, 303, 305, 306, 307 => 1,
+        3, 8, 10, 19, 21, 303, 305, 306, 307, 308 => 1,
         else => 0,
     };
 }
@@ -115,7 +115,15 @@ pub fn linearFilterChangeFor(id: u32) ?bool {
         // there because VisitUIRects normalizes the legacy max UV (one
         // texel past the last texel's center) back onto that center, so
         // filtered taps never leave the mapped atlas cell.
-        1, 3, 14, 100, 111, 306, 307, 400 => false,
+        // 308 is the terra-object pass's own id (SceneDraw's winter snow
+        // and rock patches): also a state-for-state clone of 3, but POINT
+        // here like 111 -- the linear filter for it is decided dynamically
+        // per bind in GraphicsEngineGpu SetTexture (linear exactly at a
+        // fractional world zoom, with the half-texel inset SceneDraw takes
+        // on the same predicate), because at whole zooms the patches must
+        // stay pixel-exact while at fractional zooms their dithered alpha
+        // clumps into grey blotches under the point filter.
+        1, 3, 14, 100, 111, 308, 306, 307, 400 => false,
         2, 4, 5, 8, 9, 10, 12, 15, 16, 17, 19, 20, 21, 101, 102, 103, 104, 112, 200, 303, 305 => true,
         else => null,
     };
@@ -276,6 +284,18 @@ pub const specs = [_]EffectSpec{
     // report -- the horizontal/vertical grid marks). SceneDraw maps the
     // visitor's UI rects from 3 to 305 at the single TYPE_RECTS draw site.
     make(305, .ui, .ui, 1, state_alpha_test | state_alpha_blend),
+    // 308 is the Scene terra-object pass's own id (SceneDraw maps its
+    // DrawTerraObjects call from 3 to 308): a state-for-state clone of 3
+    // whose stage-0 filter GraphicsEngineGpu SetTexture decides dynamically
+    // -- point at whole world zooms, linear at fractional ones -- because
+    // the pass draws the winter snow and rock patches, whose dithered alpha
+    // point-sampled at a fractional zoom clumps into grey blotches (the
+    // maintainer's 2026-12-24 Finland-1 report). The matching half-texel
+    // UV inset is taken in SceneDraw on the same fractional-scale predicate,
+    // the one-predicate rule that fixed the shadow atlas' line bug. Like
+    // 111, the id declares POINT so nothing leaks in or out of the dynamic
+    // override.
+    make(308, .ui, .ui, 1, state_alpha_test | state_alpha_blend),
     // 306 draws a standing cliff whose picture has a twin (the Remastered
     // views; SceneDraw's DrawSprites): a state-for-state clone of 3 with the
     // land shader, under which the picture's land before the cliff's wall
@@ -485,6 +505,17 @@ test "UI and alpha reference fixtures" {
     try std.testing.expectEqual(combineFor(3), combineFor(307));
     try std.testing.expectEqual(find(3).?.depth_write, find(307).?.depth_write);
     try std.testing.expectEqual(ShaderEffect.land_ground, find(307).?.shader_effect);
+    // 308, the terra-object pass, is 3 in every declared state and in its
+    // filter (POINT): the linear filter for its dithered snow patches is
+    // decided dynamically per bind at a fractional world zoom, never by the
+    // declaration.
+    try std.testing.expectEqual(false, linearFilterChangeFor(308).?);
+    try std.testing.expectEqual(blendChangeFor(3), blendChangeFor(308));
+    try std.testing.expectEqual(alphaRefFor(3), alphaRefFor(308));
+    try std.testing.expectEqual(colorOpFor(3), colorOpFor(308));
+    try std.testing.expectEqual(combineFor(3), combineFor(308));
+    try std.testing.expectEqual(find(3).?.depth_write, find(308).?.depth_write);
+    try std.testing.expectEqual(find(3).?.shader_effect, find(308).?.shader_effect);
     try std.testing.expectEqual(false, linearFilterChangeFor(100).?);
     try std.testing.expectEqual(true, linearFilterChangeFor(4).?);
     try std.testing.expectEqual(true, linearFilterChangeFor(5).?);

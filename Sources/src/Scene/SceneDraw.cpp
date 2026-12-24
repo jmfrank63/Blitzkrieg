@@ -47,6 +47,13 @@ static float ShadowDensityFactor( int nSeason )
 // texel so the linear kernel stays inside its own atlas frame. The flag marks
 // the pass; at whole-number zooms nothing changes.
 static bool g_bShadowSpritePass = false;
+// The terra-object pass (DrawTerraObjects on the visitor's terraObjects - the
+// winter snow and rock patches among them) draws dithered-alpha ground
+// sprites that clump into blotches under a point filter at a fractional
+// world zoom. The pass runs under its own effect id (308, a clone of 3) so
+// SetTexture can linearize exactly it and this flag can take the matching
+// half-texel UV inset; everything else under 3 keeps the point-era shift.
+static bool g_bTerraSpritePass = false;
 // The density the sprite shadow pass draws at (the scene's season, see
 // ShadowDensityFactor); 1.0 outside that pass.
 static float g_fShadowSpriteDensity = 1.0f;
@@ -411,8 +418,15 @@ void CScene::Draw( ICamera *pCamera )
 		if ( !pDrawVisitor->terraObjects.empty() )
 		{
 			pGFX->SetDepthBufferMode( GFXDB_NONE );
-			pGFX->SetShadingEffect( 3 );
+			// 308: 3's states with the sampler linearized for this pass at a
+			// fractional world zoom (SetTexture in GraphicsEngineGpu.cpp);
+			// 3 itself must stay point for the world sprite quads' shift
+			// correction, and the snow patches' dithered alpha needs the
+			// linear filter not to clump into blotches at the zooms.
+			pGFX->SetShadingEffect( 308 );
+			g_bTerraSpritePass = true;
 			DrawTerraObjects( pDrawVisitor->terraObjects );
+			g_bTerraSpritePass = false;
 		}
 		RestoreGameplayDirectTransform( pGFX, matGameplayProjection, bScaleGameplayProjection );
 		/*
@@ -1278,17 +1292,23 @@ bool DrawSingleSpritesPack( const std::vector<const SSpriteInfo*> &sprites, cons
 		const float fTexelX = 1.0f / float( sprites[0]->pTexture->GetSizeX(0) );
 		const float fTexelY = 1.0f / float( sprites[0]->pTexture->GetSizeY(0) );
 		fScrDiff = -0.5f;
-		if ( g_bShadowSpritePass && bFractionalScale )
+		if ( ( g_bShadowSpritePass || g_bTerraSpritePass ) && bFractionalScale )
 		{
-			// Linear filtering (see g_bShadowSpritePass): no half-texel shift,
-			// a half-texel inset instead, so interpolation cannot reach the
-			// neighbouring atlas frame.
+			// Linear filtering (the drawn scale is fractional; the sampler
+			// goes linear for the shadow and terra-object passes exactly
+			// then - SetTexture in GraphicsEngineGpu.cpp, one predicate on
+			// both sides): no half-texel shift, a half-texel inset instead,
+			// so interpolation cannot reach the neighbouring frame in the
+			// sheet. The shadow sprites' thin atlas lines (the UVs and the
+			// sampler disagreeing) were this branch and SetTexture keyed on
+			// different things.
 			fTexInsetX = 0.5f * fTexelX;
 			fTexInsetY = 0.5f * fTexelY;
 		}
 		else
 		{
-			// Point sampling. The half-texel shift is authored for a 1:1
+			// Point sampling, both sprite passes at a whole scale. The
+			// half-texel shift is authored for a 1:1
 			// texel-to-pixel mapping; at a zoom of s the first pixel of a
 			// frame samples s times less of the texture, so an unscaled shift
 			// underflows into the neighbouring atlas frame and draws a thin
@@ -1351,11 +1371,15 @@ bool DrawComplexSpritesPack( const std::vector<const SComplexSpriteInfo*> &sprit
 	float fTexInsetX = 0, fTexInsetY = 0;
 	if ( sprites[0]->pTexture != 0 )
 	{
-		// Shift vs inset: same reasoning as DrawSingleSpritesPack above.
+		// Shift vs inset: same reasoning as DrawSingleSpritesPack above. The
+		// complex sprites share the terra-object pass (bridges and
+		// fortifications sit in the same visitor list), so the pass flag
+		// belongs here too - under 308's linear filter the point-era shift
+		// would bleed their atlas neighbours into each other.
 		const float fTexelX = 1.0f / float( sprites[0]->pTexture->GetSizeX(0) );
 		const float fTexelY = 1.0f / float( sprites[0]->pTexture->GetSizeY(0) );
 		fScrDiff = -0.5f;
-		if ( g_bShadowSpritePass && bFractionalScale )
+		if ( ( g_bShadowSpritePass || g_bTerraSpritePass ) && bFractionalScale )
 		{
 			fTexInsetX = 0.5f * fTexelX;
 			fTexInsetY = 0.5f * fTexelY;

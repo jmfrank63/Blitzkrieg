@@ -1924,6 +1924,11 @@ jobs:
         if: matrix.part == 'all'
         env:
           BK_REQUIRE_ENGINE: "1"
+          # The tier's leak gate names only the count by default; the stacks
+          # are what a leak investigation needs, and this tier is the one
+          # that catches exit-time leaks (2026-12-24: 2 AILogic blocks on
+          # the armour load-then-save cycle).
+          BK_MEM_REPORT: "log"
         run: zig build replay-load-transparency -Dtarget=x86_64-linux-gnu -Dtest-mode=run
 
 
