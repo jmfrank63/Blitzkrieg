@@ -63,6 +63,9 @@ apps with Dear ImGui (`Sources/editor`) talking to the engine through the C ABI 
   worktree) then fails to compile, as at S13 (`affe58ffd`).
 - Commit messages: conventional prefix with a scope, e.g. `feat(resource-editor): ...`, `fix(editor): ...`,
   `test(...)`, `docs(...)`.
+- Every agent's output is in English: conversation replies, commit messages, PR titles and bodies, code comments and
+  reports. Words picked up from file reads or game data (a log line, a menu string in another language) must not leak
+  into any of them - a commit message once carried a stray "退出" from a file read (2026-12-24).
 - `main` is protected on GitHub (ruleset "Protect main", 2026-11-07): nothing is pushed to it directly, not even by the
   maintainer. Work on a branch (`feat/...`, `fix/...`, `ci/...`), push it, open a pull request; it merges with a merge commit
   once the "CI result" check (the `result` job of `cross-platform.yml`) is green. Agents may push branches and open PRs.
