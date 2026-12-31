@@ -282,6 +282,13 @@ test "a turned shadow reaches its object's foot: no lit ground between them, as 
     const objects = try turn.runGameWith(io, allocator, game, root, "objects", "gap.xml", look, "ON", objects_only, 4, true);
     const shadowed = try turn.runGameWith(io, allocator, game, root, "shadows", "gap.xml", look, "ON", with_shadows, 4, true);
     const plain = try turn.runGameWith(io, allocator, game, root, "no-shadows", "gap.xml", look, "ON", without_shadows, 4, true);
+    const shadow_log = try cwd.readFileAlloc(io, try std.fs.path.join(allocator, &.{ root, "shadows.log" }), allocator, .limited(64 << 20));
+    for ([_][]const u8{ "BK_SHADOW_RELIT:", "1s_l1", "1s_l2", "1s_l3" }) |needle| {
+        if (std.mem.indexOf(u8, shadow_log, needle) == null) {
+            std.debug.print("the Game did not load the relit prop shadow pack ({s} missing; see {s}/shadows.log)\n", .{ needle, root });
+            return error.MissingShadowPack;
+        }
+    }
 
     var failed = false;
     var report: std.ArrayList(u8) = .empty;

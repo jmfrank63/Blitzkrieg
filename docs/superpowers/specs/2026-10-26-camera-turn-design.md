@@ -3504,8 +3504,9 @@ moved to the prop folder.
 - **Build.** `objects-relight` still runs over `Flora` and `SimpleObjects`; a full run over `SimpleObjects` wrote
   1,125 relit packs and exited 0.
 - **Test.** `camera-turn-sun-game-reads-it`'s gap test now relights `Data/Objects/SimpleObjects/common/summer/rick`
-  into its scratch mod, requires `1s_l1..3.san` in the prop's mod folder, and still holds its foot-gap, hidden-lit
-  and darkness measures at all four camera steps.
+  into its scratch mod, requires `1s_l1..3.san` in the prop's mod folder, asserts the Game's `shadows.log` shows
+  the relit packs loaded (`BK_SHADOW_RELIT`) at the turned steps, and still holds its foot-gap, hidden-lit and
+  darkness measures at all four camera steps.
 
 ## The Tutorial 6 hill over the house, 2026-12-31
 

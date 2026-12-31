@@ -188,10 +188,10 @@ static std::string RelitShadowPath( const std::string &szFolder, const int nSeas
 	if ( nLight == 0 )
 		return "";
 	const std::string szWinter = NStr::Format( "%s\\1ws_l%d", szFolder.c_str(), nLight );
-	if ( nSeason == 1 && StreamExists( szWinter ) )
+	if ( nSeason == 1 && StreamExists( szWinter + ".san" ) )
 		return szWinter;
 	const std::string szPlain = NStr::Format( "%s\\1s_l%d", szFolder.c_str(), nLight );
-	return StreamExists( szPlain ) ? szPlain : "";
+	return StreamExists( szPlain + ".san" ) ? szPlain : "";
 }
 // Moves its picture to stand vShift (world units) from its place, the shift
 // before taken off; an object not in the scene yet is only placed. Its shadow
@@ -567,6 +567,8 @@ void CMOObject::ShowShadowPack( const std::string &szPack )
 	IVisObjBuilder *pVOB = GetSingleton<IVisObjBuilder>();
 	if ( !pVOB->ChangeObject( pShadow, szPack.c_str(), 0, SGVOT_SPRITE ) )
 		return;
+	if ( getenv( "BK_DEBUG_LOG" ) != 0 )
+		fprintf( stderr, "BK_SHADOW_RELIT: %s\n", szPack.c_str() );
 	szShownShadow = szPack;
 	pShadow->Update( GetSingleton<IGameTimer>()->GetGameTime(), true );
 }
