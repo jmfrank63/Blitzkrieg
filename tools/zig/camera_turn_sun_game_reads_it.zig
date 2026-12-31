@@ -261,6 +261,22 @@ test "a turned shadow reaches its object's foot: no lit ground between them, as 
     const turned = try std.fs.path.join(allocator, &.{ data, mod_buildings });
     try cwd.createDirPath(io, turned);
     try game_views.runTool(io, allocator, tool, &.{ "side", gap_house, "1,2,3", turned, try std.fs.path.join(allocator, &.{ root, "work" }) });
+    // A prop's shadows baked as fixed packs in its folder (`1s_l<1..3>`): the
+    // Game draws them instead of laying and filling the 2003 shadow at run time.
+    const relit_folders = [_]struct { from: []const u8, to: []const u8 }{
+        .{ .from = "Data/Objects/SimpleObjects/common/summer/rick", .to = "objects/SimpleObjects/common/summer/rick" },
+    };
+    for (relit_folders) |folder| {
+        const into = try std.fs.path.join(allocator, &.{ data, folder.to });
+        try game_views.runTool(io, allocator, tool, &.{ "relight", folder.from, into });
+        for ([_]u2{ 1, 2, 3 }) |light| {
+            const pack = try std.fmt.allocPrint(allocator, "{s}/1s_l{d}.san", .{ into, light });
+            _ = cwd.access(io, pack, .{}) catch {
+                std.debug.print("bk-views relight wrote no shadow pack {s}\n", .{pack});
+                return error.MissingShadowPack;
+            };
+        }
+    }
     try writeMod(io, allocator, data, "gap.xml", &gap_placed);
 
     const objects = try turn.runGameWith(io, allocator, game, root, "objects", "gap.xml", look, "ON", objects_only, 4, true);

@@ -180,6 +180,19 @@ static bool StreamExists( const std::string &szName )
 	NTurnTrace::CScope scope( "probe", true );
 	return NTurnPreload::Exists( szName );
 }
+// The relit shadow inside an object's folder for light index nLight
+// (`<pack>s_l<l>`, bk-views relight): the 2003 shadow laid turned with its
+// fill as a fixed image the Game draws as it lies.
+static std::string RelitShadowPath( const std::string &szFolder, const int nSeason, const int nLight )
+{
+	if ( nLight == 0 )
+		return "";
+	const std::string szWinter = NStr::Format( "%s\\1ws_l%d", szFolder.c_str(), nLight );
+	if ( nSeason == 1 && StreamExists( szWinter ) )
+		return szWinter;
+	const std::string szPlain = NStr::Format( "%s\\1s_l%d", szFolder.c_str(), nLight );
+	return StreamExists( szPlain ) ? szPlain : "";
+}
 // Moves its picture to stand vShift (world units) from its place, the shift
 // before taken off; an object not in the scene yet is only placed. Its shadow
 // has a shift of its own (ShiftShadow, ApplyCameraTurn).
@@ -315,9 +328,29 @@ void CMOObject::ApplyCameraTurn()
 				if ( pShadow )
 				{
 					const std::string szShadowSide = NCameraTurn::FourSidedPath( pDesc->szPath, NCameraTurn::LaidShadowTurn( nTurn, nLight ) );
-					if ( !pVOB->ChangeObject( pShadow, ( szShadowSide + ( nSeason == 1 ? "\\1ws" : "\\1s" ) ).c_str(), 0, SGVOT_SPRITE ) )
-						pVOB->ChangeObject( pShadow, ( szShadowSide + "\\1s" ).c_str(), 0, SGVOT_SPRITE );
-					szShownShadow = szShadowSide == pDesc->szPath ? "" : szShadowSide;
+					const std::string szCast = NCameraTurn::ShadowModelPath( szShadowSide, 0, nLight, NTurnPreload::Exists );
+					const std::string szRelit = szCast.empty() ? RelitShadowPath( szShadowSide, nSeason, nLight ) : "";
+					ISpriteVisObj *pShadowSprite = dynamic_cast<ISpriteVisObj*>( pShadow.GetPtr() );
+					if ( !szCast.empty() )
+					{
+						ShowShadow( szCast );
+						if ( pShadowSprite )
+							pShadowSprite->SetScreenTurn( 0, false );
+					}
+					else if ( !szRelit.empty() )
+					{
+						ShowShadowPack( szRelit );
+						if ( pShadowSprite )
+							pShadowSprite->SetScreenTurn( 0, false );
+					}
+					else
+					{
+						if ( !pVOB->ChangeObject( pShadow, ( szShadowSide + ( nSeason == 1 ? "\\1ws" : "\\1s" ) ).c_str(), 0, SGVOT_SPRITE ) )
+							pVOB->ChangeObject( pShadow, ( szShadowSide + "\\1s" ).c_str(), 0, SGVOT_SPRITE );
+						szShownShadow = szShadowSide == pDesc->szPath ? "" : szShadowSide;
+						if ( pShadowSprite )
+							pShadowSprite->SetScreenTurn( nLight, false );
+					}
 				}
 				const NTimer::STime currTime = GetSingleton<IGameTimer>()->GetGameTime();
 				pVisObj->Update( currTime, true );
@@ -372,9 +405,21 @@ void CMOObject::ApplyCameraTurn()
 				// with the world turned back by the sun's turn (its own where the
 				// data holds no turns), laid turned by the light index.
 				const std::string szCast = NCameraTurn::ShadowModelPath( pDesc->szPath, 0, nLight, NTurnPreload::Exists );
-				ShowShadow( !szCast.empty() ? szCast : NCameraTurn::ModelPath( pDesc->szPath, NCameraTurn::LaidShadowTurn( 0, nLight ), NTurnPreload::Exists ) );
+				const std::string szLaid = NCameraTurn::ModelPath( pDesc->szPath, NCameraTurn::LaidShadowTurn( 0, nLight ), NTurnPreload::Exists );
+				const std::string szRelit = ( szCast.empty() && szLaid == pDesc->szPath ) ? RelitShadowPath( pDesc->szPath, nSeason, nLight ) : "";
 				if ( ISpriteVisObj *pShadowSprite = dynamic_cast<ISpriteVisObj*>( pShadow.GetPtr() ) )
-					pShadowSprite->SetScreenTurn( szCast.empty() ? nLight : 0, false );
+				{
+					if ( !szRelit.empty() )
+					{
+						ShowShadowPack( szRelit );
+						pShadowSprite->SetScreenTurn( 0, false );
+					}
+					else
+					{
+						ShowShadow( !szCast.empty() ? szCast : szLaid );
+						pShadowSprite->SetScreenTurn( szCast.empty() ? nLight : 0, false );
+					}
+				}
 				pSprite->SetScreenTurn( 0, bRectangle && ( nCameraTurn & 1 ) != 0 );
 				// A fir whose boughs reach the ground has its zero cross at their
 				// front edge, and its body behind it (NCameraTurn::FloraBodyBehind).
@@ -511,6 +556,18 @@ void CMOObject::ShowShadow( const std::string &szFolder )
 			 !pVOB->ChangeObject( pShadow, ( szFolder + "\\1s" ).c_str(), 0, SGVOT_SPRITE ) )
 		return;
 	szShownShadow = szFolder == pDesc->szPath ? "" : szFolder;
+	pShadow->Update( GetSingleton<IGameTimer>()->GetGameTime(), true );
+}
+// Shows a shadow pack by its full name (the relit shadow `<pack>s_l<l>` in
+// the object's folder), drawn as it lies.
+void CMOObject::ShowShadowPack( const std::string &szPack )
+{
+	if ( pShadow == 0 || szPack == szShownShadow )
+		return;
+	IVisObjBuilder *pVOB = GetSingleton<IVisObjBuilder>();
+	if ( !pVOB->ChangeObject( pShadow, szPack.c_str(), 0, SGVOT_SPRITE ) )
+		return;
+	szShownShadow = szPack;
 	pShadow->Update( GetSingleton<IGameTimer>()->GetGameTime(), true );
 }
 // The packs ShowPicture takes for szFolder under light index nLight.
