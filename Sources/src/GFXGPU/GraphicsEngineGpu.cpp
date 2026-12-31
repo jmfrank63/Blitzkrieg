@@ -1753,7 +1753,7 @@ bool STDCALL GraphicsEngineGpu::SetShadingEffect( int effect )
     // previous effect's filter.
     switch ( effect )
     {
-        case 1: case 3: case 14: case 100: case 111: case 308: case 306: case 307: case 400:
+        case 1: case 3: case 14: case 100: case 111: case 308: case 306: case 307: case 309: case 400:
             sampler_linear_ = false;
             break;
         case 2: case 4: case 5: case 8: case 9: case 10: case 12: case 15:

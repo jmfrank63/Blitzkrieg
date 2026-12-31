@@ -3482,6 +3482,32 @@ standing before it keep their order.
   packs copied into the installed mod, only the turned steps changed and only around the four bush kinds; with
   the packs removed the frames were as before.
 - **Left open.** Props, fences and flat terra objects still use the run-time lay, fill and cast; the same pack
-  path takes their precomputed shadows next. The Tutorial 6 hill over the house (Ravine42, a standing terra kit
-  sprite whose depth/land pass can cover a house) is not fixed in this slice. The Game was checked at 1024x768;
-  the 1920x1080 zoom and the full sweep are left to the maintainer.
+  path takes their precomputed shadows next. The Game was checked at 1024x768; the 1920x1080 zoom and the full
+  sweep are left to the maintainer.
+
+## The Tutorial 6 hill over the house, 2026-12-31
+
+The hill was Ravine 42 (`Data/Objects/TerraObjects/Common/Summer/Ravine/42`, a standing terra kit sprite with a
+land twin), whose zero cross stands 129 pixels below House10's on the screen. In the objects' pass (g_nLandPass
+2, effect 306, `ps_land`) the hiding land before the ravine's wall (the twin's red 24 and up) was drawn with its
+vertices at the picture card's depth (`CNormalDepthCalculator`: `fZBias` per pixel up the screen, the upright
+picture plane through the zero cross). That made the land above the zero cross nearer than the house behind it,
+so it painted away House10's 6,003 overlapped pixels and the house never showed.
+
+- **The split.** In the objects' pass the cliff's own pixels (twin red below 16, effect 306, `ps_land`) draw at
+  the picture card's depth as before. The hiding land alone (red 24 and up) draws in a second pass, effect 309
+  (`land_hide`, `ps_land_hide`), with the vertices rebuilt at the ground's depth: `relpos.z - fZBias2 * y * scale`
+  for the vertex's screen row `y` from the zero cross (`GetHideZ1..4` in `CNormalDepthCalculator`, wrapped by
+  `CLandHideDepthCalculator` in `SceneDraw.cpp`'s `DrawComplexSpritesPack`). The ground pass (effect 307) and
+  the non-hiding land (red 16 to 23) are unchanged.
+- **Renderer and shader table.** `land.hlsl` splits `ps_land` (cliff only, `clip(15.5 - code)`) and adds
+  `ps_land_hide` (hiding land, `clip(code - 23.5)`), with its manifest entries (`land_hide`) and a
+  `ShaderVariant.textured_land_hide`; effect 309 is 3's states in `effects.zig` and the GPU engine's sampler
+  filter table.
+- **Test.** `camera-turn-land-depth-game-reads-it` (`tools/zig/camera_turn_full3d_game_reads_it.zig`) stands
+  Ravine 42's kit views and House10's 2003 picture on road3d in the real Game with Remastered on, House10 129
+  pixels above the ravine's zero cross; of 6,003 House10 pixels under the hiding land, 5,965 (0.994) are kept as
+  in the house-alone shot, and all 26,068 land pixels beside the house are the ground shot's pixels (before the
+  fix 0 of 6,003 were kept while the land beside it was the ground's). The existing standing-cliff land and
+  land-shadow tiers still pass, and Tutorial 6 at camera 470x889, 1024x768 shows House10 and its yard at all
+  four camera steps.

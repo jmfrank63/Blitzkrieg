@@ -14,7 +14,7 @@ pub const Family = enum {
     special,
 };
 
-pub const ShaderEffect = enum { textured, untextured, ui, land, land_ground, text, unlit, unlit_textured, alpha_test, transparent_multiply, transparent_alpha, transparent_additive, particle_additive, particle_modulate, lightmap_modulate, lightmap_complement, lighting, stencil_write, stencil_test, shadow_sprite, shadow_mesh, water, water_single, water_alpha, special_video, special_transform, special_depth };
+pub const ShaderEffect = enum { textured, untextured, ui, land, land_ground, land_hide, text, unlit, unlit_textured, alpha_test, transparent_multiply, transparent_alpha, transparent_additive, particle_additive, particle_modulate, lightmap_modulate, lightmap_complement, lighting, stencil_write, stencil_test, shadow_sprite, shadow_mesh, water, water_single, water_alpha, special_video, special_transform, special_depth };
 pub const BlendMode = enum { replace, multiply, straight_alpha, additive };
 pub const FogMode = enum { none, linear };
 
@@ -58,7 +58,7 @@ pub fn alphaRefFor(id: u32) u8 {
         13 => 10,
         12 => 5,
         111, 200 => 50,
-        3, 8, 10, 19, 21, 303, 305, 306, 307, 308 => 1,
+        3, 8, 10, 19, 21, 303, 305, 306, 307, 308, 309 => 1,
         else => 0,
     };
 }
@@ -123,7 +123,7 @@ pub fn linearFilterChangeFor(id: u32) ?bool {
         // on the same predicate), because at whole zooms the patches must
         // stay pixel-exact while at fractional zooms their dithered alpha
         // clumps into grey blotches under the point filter.
-        1, 3, 14, 100, 111, 308, 306, 307, 400 => false,
+        1, 3, 14, 100, 111, 308, 306, 307, 309, 400 => false,
         2, 4, 5, 8, 9, 10, 12, 15, 16, 17, 19, 20, 21, 101, 102, 103, 104, 112, 200, 303, 305 => true,
         else => null,
     };
@@ -308,6 +308,12 @@ pub const specs = [_]EffectSpec{
     // Scene draws what lies on the ground (SceneDraw's DrawLands): the same
     // states, the land shader's other entry.
     make(307, .ui, .land_ground, 1, state_alpha_test | state_alpha_blend),
+    // 309 draws the land before a standing cliff's wall in the objects' pass
+    // (g_nLandPass 2, SceneDraw's DrawComplexSpritesPack): the hiding land
+    // alone (twin red 24 and up) as the kept ground, its vertices at the
+    // ground's depth rather than the picture card's (land.hlsl's
+    // ps_land_hide). It is 3 in every state.
+    make(309, .ui, .land_hide, 1, state_alpha_test | state_alpha_blend),
     // 400 draws bk_text glyphs from an R8 coverage atlas: straight alpha with
     // no alpha test, because the coverage already is the edge, and a POINT
     // filter, because glyph quads sit on whole pixels. Selecting it picks the
@@ -418,7 +424,7 @@ pub fn stencilEqual(value: u8, reference: u8) bool {
 test "effect catalog is complete and unique" {
     for (specs, 0..) |spec, index| {
         switch (spec.shader_effect) {
-            .textured, .untextured, .ui, .land, .land_ground, .text, .unlit, .unlit_textured, .alpha_test, .transparent_multiply, .transparent_alpha, .transparent_additive, .particle_additive, .particle_modulate, .lightmap_modulate, .lightmap_complement, .lighting, .stencil_write, .stencil_test, .shadow_sprite, .shadow_mesh, .water, .water_single, .water_alpha, .special_video, .special_transform, .special_depth => {},
+            .textured, .untextured, .ui, .land, .land_ground, .land_hide, .text, .unlit, .unlit_textured, .alpha_test, .transparent_multiply, .transparent_alpha, .transparent_additive, .particle_additive, .particle_modulate, .lightmap_modulate, .lightmap_complement, .lighting, .stencil_write, .stencil_test, .shadow_sprite, .shadow_mesh, .water, .water_single, .water_alpha, .special_video, .special_transform, .special_depth => {},
         }
         try std.testing.expect(spec.uniform_groups != 0);
         try std.testing.expect(find(spec.id) != null);
@@ -505,6 +511,13 @@ test "UI and alpha reference fixtures" {
     try std.testing.expectEqual(combineFor(3), combineFor(307));
     try std.testing.expectEqual(find(3).?.depth_write, find(307).?.depth_write);
     try std.testing.expectEqual(ShaderEffect.land_ground, find(307).?.shader_effect);
+    try std.testing.expectEqual(false, linearFilterChangeFor(309).?);
+    try std.testing.expectEqual(blendChangeFor(3), blendChangeFor(309));
+    try std.testing.expectEqual(alphaRefFor(3), alphaRefFor(309));
+    try std.testing.expectEqual(colorOpFor(3), colorOpFor(309));
+    try std.testing.expectEqual(combineFor(3), combineFor(309));
+    try std.testing.expectEqual(find(3).?.depth_write, find(309).?.depth_write);
+    try std.testing.expectEqual(ShaderEffect.land_hide, find(309).?.shader_effect);
     // 308, the terra-object pass, is 3 in every declared state and in its
     // filter (POINT): the linear filter for its dithered snow patches is
     // decided dynamically per bind at a fractional world zoom, never by the
