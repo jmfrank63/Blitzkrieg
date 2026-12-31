@@ -125,6 +125,41 @@ test "a PNG reads back to the same pixels" {
     }
 }
 
+test "a round object's cast shadow keeps its screen hand under every light" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    // A square patch right of the zero cross: its shadow falls up the screen
+    // at light 0, right at 1, down at 2 and right at 3.
+    var pixels: [13 * 13][4]u8 = undefined;
+    for (&pixels) |*p| p.* = .{ 0, 0, 0, 0 };
+    for (5..8) |y| for (9..12) |x| {
+        pixels[y * 13 + x] = .{ 255, 255, 255, 255 };
+    };
+    const picture: views.Image = .{ .width = 13, .height = 13, .pixels = &pixels };
+    const anchor = [2]i32{ 6, 6 };
+    const hand = [4][2]f64{ .{ 0, -1 }, .{ 1, 0 }, .{ 0, 1 }, .{ 1, 0 } };
+    for (0..4) |k| {
+        const cast = try views.castFloraShadow(arena, picture, anchor, @intCast(k), 0, false);
+        var sx: f64 = 0;
+        var sy: f64 = 0;
+        var count: f64 = 0;
+        for (0..cast.image.height) |y| for (0..cast.image.width) |x| {
+            if (cast.image.pixels[y * cast.image.width + x][3] < 50) continue;
+            sx += @as(f64, @floatFromInt(cast.min_x + @as(i32, @intCast(x)))) + 0.5;
+            sy += @as(f64, @floatFromInt(cast.min_y + @as(i32, @intCast(y)))) + 0.5;
+            count += 1;
+        };
+        try std.testing.expect(count > 0);
+        sx /= count;
+        sy /= count;
+        const along = sx * hand[k][0] + sy * hand[k][1];
+        const across = sx * hand[k][1] - sy * hand[k][0];
+        try std.testing.expect(along > 1.0);
+        try std.testing.expect(@abs(across) < 1.0);
+    }
+}
+
 test "1.xml gives the passability, the origin and the point pairs" {
     var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena_state.deinit();

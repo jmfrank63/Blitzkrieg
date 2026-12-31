@@ -897,7 +897,7 @@ fn shadowFill(arena: std.mem.Allocator, picture: Image, shadow: Image, anchor: [
     return .{ .on = on, .rgb = rgb, .alpha = alpha };
 }
 
-const PrecomputedShadow = struct {
+pub const PrecomputedShadow = struct {
     image: Image,
     /// The canvas's top-left screen offset from the zero cross.
     min_x: i32,
@@ -915,7 +915,7 @@ fn shadowCanvas(arena: std.mem.Allocator, min_x: i32, min_y: i32, max_x: i32, ma
 /// The cast shadow of a round object's 2003 picture (`ISpriteVisObj::
 /// VisitRoundCast` / DrawVisitor's `fCast`), baked for camera step k as a
 /// fixed image relative to the zero cross.
-fn castFloraShadow(arena: std.mem.Allocator, picture: Image, anchor: [2]i32, k: u2, behind: f64, winter: bool) !PrecomputedShadow {
+pub fn castFloraShadow(arena: std.mem.Allocator, picture: Image, anchor: [2]i32, k: u2, behind: f64, winter: bool) !PrecomputedShadow {
     // vCastAlong: the ground direction the screen shows level.
     const sy_x = screenPoint(1, 0, 0, k)[1];
     const sy_y = screenPoint(0, 1, 0, k)[1];
@@ -928,6 +928,14 @@ fn castFloraShadow(arena: std.mem.Allocator, picture: Image, anchor: [2]i32, k: 
     } else {
         ax /= alen;
         ay /= alen;
+    }
+    // The engine keeps the cast axis pointing to screen-right before it picks
+    // the laid axis (DrawVisitor::AddSingleSprite): the laid axis turns on the
+    // sign of their dot product, and at the lights where the two are square
+    // the cast would mirror across the throw with the other sign.
+    if (screenPoint(ax, ay, 0, k)[0] < 0) {
+        ax = -ax;
+        ay = -ay;
     }
     // vSunThrow (Data/consts.xml Scene.SunLight): the sun's ground throw.
     const t: f64 = if (winter) 1.0 / 3.0 else 0.5;
