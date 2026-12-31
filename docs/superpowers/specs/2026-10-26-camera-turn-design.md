@@ -3443,3 +3443,45 @@ only have outer walls which feels unnatural for buildings. Can you add rooms and
   measure's roof half is mostly not the building. The structural check does not tell the 27 kept earlier ruins from
   cut ones. The ruins with rooms were not each looked at from four sides (twelve were); the rooms were not measured
   in the Game by a figure. The winter states 2w and 3w with rooms are the winter package's to make.
+
+## Precomputed flora shadows, and the plan of 2026-12-31
+
+The maintainer (2026-12-31): "We modelled all 2D images into 3D and recalculated their view for the 4 angles. Then
+we created 4 2D images again, each one for the appropriate camera angle." The four-angle strategy stays as it is,
+with the 3D model only an authoring and render-time asset. The small residual faults that matter optically are
+worked in this order: the run-time integration faults first (sprite depth against raised ground and standing terra
+objects, fractional-zoom sampling, shadow laydown), then the render contract, then the human-optics checks on the
+open assets (Debris07 logs, the DOT_04 snow border, the Tutorial 6 hill over the house).
+
+The first slice of that order is the shadows of flora: they are no longer calculated in the Game. The maintainer:
+"the shadows should be precalculated into the image. Live calculation leads to floating bushes e.g." A shadow
+stays a separate image in the shadow pass (not composited into the object's picture), so units and other objects
+standing before it keep their order.
+
+- **What `bk-views relight` writes.** Beside every flora variant it now also writes
+  `<variant>_r0_s<1..3>/1s.san` with `_c/_h/_l.dds`: the object's shadow under light index 1 to 3 as a fixed
+  image, relative to the same zero cross as its picture. The Game already prefers
+  `NCameraTurn::ShadowModelPath(variant, 0, light)` over its own shadow sprite (`CMOObject::ApplyCameraTurn`,
+  `ShowShadow` with `bAsItLies`): with the pack in the mod path (`objects-relight` installs the whole output
+  tree, sibling folders included) no engine change was needed. Light index 0 keeps the 2003 shadow at step 0.
+- **What each image is.** The rules of the run-time code are baked into the bitmap: `NShadowFill::Make`'s convex
+  hull of the shadow pixels and the zero cross decides cast against laid-plus-fill (hidden at least shown), the
+  fill uses the first opaque 5 x 5 shadow texel's colour and alpha; a cast uses `ISpriteVisObj::VisitRoundCast` /
+  DrawVisitor's `fCast` map (the 2003 camera of `screenPoint`: world x to (1, 1/2), y to (1, -1/2), z 0.866, the
+  summer throw (0.5, 0.5) and winter (1/3, 1/3) from `Scene.SunLight`), with `FloraBodyBehind`'s six firs behind
+  their zero cross; a laid shadow is flat-turned by the light index (`TurnOffset`: `(x, y)` to `(2y, -x/2)`) and
+  carries the fill of the hull's hidden part. A cast pixel takes the picture's alpha over four taps of the output
+  pixel, the largest kept: a bush's thin near stems survive the half-pixel sampling step (`_Bush03` at step 1
+  had a foot gap of 16 pixels with one tap against the test's floor of 8). The shadow and the light-relit picture
+  are composed on one canvas around the zero cross by `bk-sprite compose-pack`; only the shadow pack is kept.
+- **Tests.** `tools/zig/camera_turn_sun_game_reads_it.zig`'s bush and fir tests now run `bk-views relight` into
+  their scratch mod for the four `_Bush01` to `_Bush04` and the four winter firs, require the
+  `<variant>_r0_s<l>/1s.san` packs, and keep their measures (shadow at the foot, mostly outside the step-0 hull,
+  darkness against step 0; a fir's shadow begins under its body). `zig build camera-turn-sun-game-reads-it
+  -Dtest-mode=run` on Windows x64 debug Game: all six tests pass. In the Game on `Tutorial/tutorial6` with the
+  packs copied into the installed mod, only the turned steps changed and only around the four bush kinds; with
+  the packs removed the frames were as before.
+- **Left open.** Props, fences and flat terra objects still use the run-time lay, fill and cast; the same pack
+  path takes their precomputed shadows next. The Tutorial 6 hill over the house (Ravine42, a standing terra kit
+  sprite whose depth/land pass can cover a house) is not fixed in this slice. The Game was checked at 1024x768;
+  the 1920x1080 zoom and the full sweep are left to the maintainer.
