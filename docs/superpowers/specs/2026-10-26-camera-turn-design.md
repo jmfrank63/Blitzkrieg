@@ -3444,6 +3444,28 @@ only have outer walls which feels unnatural for buildings. Can you add rooms and
   cut ones. The ruins with rooms were not each looked at from four sides (twelve were); the rooms were not measured
   in the Game by a figure. The winter states 2w and 3w with rooms are the winter package's to make.
 
+## Debris07 logs lightened, 2026-12-31
+
+The human-optics check's Debris07 logs (the logs behind the bunker of the first USSR mission) were the one kit
+model that measured worse than its flat projection in the dark-pixel counts: the logs' dark crevices and their
+self-shadowing left a worst dark-pixel share of 0.246 in summer and 0.209 in winter, with the shadowed side
+(`Llo`) 8.5 and 16.6 against the 2003 picture's higher values. The model is the maintainer's prop generator
+(`audit_fix_20261208/props`, spec `common_debris_07.json`); its two mats stay as they were and only the lighting
+and the log crevice tone changed: a per-model light override raises fill to 2.5 and sky to 1.2 (the shared
+light is fill 1.3, sky 0.4) and the `logs` dark tone rises from (59, 47, 30) to (110, 95, 68). The 32 fixture
+views under `tools/zig/fixtures/bk-views/kit-objects/SimpleObjects/common/summer/debris/07` are re-exported; the
+outline agreement at step 0 is unchanged (IoU 0.896 summer, 0.837 winter) and every view keeps its canvas,
+zero cross and alpha outline.
+
+- **Measured** (the audit's `pack_measure.py` measure over the 16 views of each state, old -> new): summer
+  `dark` worst 0.246 -> 0.217 and mean 0.121 -> 0.075, `Llo` worst 8.5 -> 12.9 and mean 19.3 -> 21.7, mean
+  lightness 38.5 -> 39.4; winter `dark` worst 0.209 -> 0.006 and mean 0.061 -> 0.001, `Llo` worst 16.6 -> 24.9
+  and mean 33.1 -> 36.9, mean lightness 59.0 -> 60.2.
+- **Left open.** The turned views' area stays 0.48 of the 2003 picture's (spec's audit: a flat projection of a
+  mat of thin logs stays wider than round logs seen at a turn); the model's two mats are unchanged. The Game
+  tour of the first USSR mission was not re-shot; the views are checked in the audit's measure and at step 0
+  against the 2003 picture only.
+
 ## Precomputed flora shadows, and the plan of 2026-12-31
 
 The maintainer (2026-12-31): "We modelled all 2D images into 3D and recalculated their view for the 4 angles. Then
