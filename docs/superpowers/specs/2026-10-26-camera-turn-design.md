@@ -3485,6 +3485,10 @@ standing before it keep their order.
   precomputed shadows next. Flat terra objects create no shadow sprite at all (`CMOObject::Create` builds one
   only for a standing terra object), so there is no run-time shadow to replace for them. The Game was checked at
   1024x768; the 1920x1080 zoom and the full sweep are left to the maintainer.
+  Fence packs are `SSpriteAnimationFormat` (one direction, 16 frame entries over 8 rects), not `SSpritesPack`;
+  a fence's cast stands on the footprint middle of the drawn frame and along the own frame's passability axis
+  (`CMOObject::PlaceFenceCast`, `DrawVisitor`'s `fCast`), so precomputing it needs an animation-format shadow
+  pack writer and the per-frame cast map from the fence's `1.xml` stats.
 
 ## Precomputed prop shadows, 2026-12-31
 
