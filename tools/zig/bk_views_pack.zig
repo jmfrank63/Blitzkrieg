@@ -130,6 +130,59 @@ pub fn rawArray(comptime T: type, gpa: std.mem.Allocator, bytes: []const u8, id:
     return items;
 }
 
+// ---------------------------------------------------------------------------
+// SSpriteAnimationFormat (the fence packs)
+
+/// SSpriteRect, packed 2: maps, rect (short), depths.
+pub const AnimRect = struct {
+    maps: [4]f32,
+    rect: [4]i16,
+    depth_left: f32,
+    depth_right: f32,
+};
+
+/// A fence pack's one animation: one direction whose frame entries index the
+/// rects (the fence segment index is the frame entry).
+pub const FenceAnim = struct {
+    frames: []i16,
+    rects: []AnimRect,
+};
+
+/// SSpriteAnimationFormat as the fence packs write it: the file's data chunk,
+/// three wrapped chunk-1 levels (the format, the animations list, the one
+/// animation), then its fields (1 rects, 2 dirs, 3 frame time, 4 speed, 5
+/// cycled). A fence pack has one animation of one direction.
+pub fn decodeFenceAnim(gpa: std.mem.Allocator, file: []const u8) !FenceAnim {
+    var body: []const u8 = file;
+    for (0..4) |_| {
+        body = findChunk(body, 1, 0) orelse return error.NotAnAnimationPack;
+    }
+    const rects_body = findChunk(body, 1, 0) orelse return error.NoRects;
+    const count: usize = @intCast(@max(0, try rawChunk(i32, rects_body, 1)));
+    const raw = findChunk(rects_body, 2, 0) orelse return error.NoRects;
+    if (raw.len != count * 32) return error.BadChunkSize;
+    const rects = try gpa.alloc(AnimRect, count);
+    for (rects, 0..) |*rect, i| {
+        const at = raw[i * 32 ..][0..32];
+        rect.maps = @bitCast(at[0..16].*);
+        rect.rect = @bitCast(at[16..24].*);
+        rect.depth_left = @bitCast(std.mem.readInt(u32, at[24..28], .little));
+        rect.depth_right = @bitCast(std.mem.readInt(u32, at[28..32], .little));
+    }
+    const dirs_body = findChunk(body, 2, 0) orelse return error.NoDirs;
+    const dir = findChunk(dirs_body, 1, 0) orelse return error.NoDirs;
+    const frames_body = findChunk(dir, 1, 0) orelse return error.NoFrames;
+    const n: usize = @intCast(@max(0, try rawChunk(i32, frames_body, 1)));
+    const frames_raw = findChunk(frames_body, 2, 0) orelse return error.NoFrames;
+    if (frames_raw.len != n * 2) return error.BadChunkSize;
+    const frames = try gpa.alloc(i16, n);
+    for (frames, 0..) |*frame, i| {
+        frame.* = std.mem.readInt(i16, frames_raw[i * 2 ..][0..2], .little);
+        if (frame.* < 0 or frame.* >= @as(i16, @intCast(count))) return error.BadFrame;
+    }
+    return .{ .frames = frames, .rects = rects };
+}
+
 /// The pack's fields as text, the format `bk-views-check` writes from the
 /// engine's own reading: floats in the shortest form that reads back.
 pub fn writePackJson(w: *std.Io.Writer, pack: Pack) !void {
@@ -473,6 +526,97 @@ pub fn readStats(gpa: std.mem.Allocator, xml: []const u8) !Stats {
     }
     stats.pairs = pairs.items;
     return stats;
+}
+
+/// One fence segment's stats (SFenceRPGStats::SSegmentRPGStats): its sprite
+/// index, footprint size in tiles and origin in AI units.
+pub const FenceSegment = struct {
+    index: i32,
+    size_x: f32,
+    size_y: f32,
+    origin_x: f32,
+    origin_y: f32,
+};
+
+/// One fence direction's frame lists (SFenceRPGStats::SDir), the Stats
+/// indices of its centre, left, right and centre-damaged segments.
+pub const FenceDir = struct {
+    centers: []i32,
+    ldamages: []i32,
+    rdamages: []i32,
+    cdamages: []i32,
+};
+
+/// The variant's `1.xml` as the fence's camera turn needs it.
+pub const FenceStats = struct {
+    segments: []const FenceSegment,
+    dirs: []const FenceDir,
+
+    pub fn segment(self: FenceStats, index: i32) ?FenceSegment {
+        for (self.segments) |seg| if (seg.index == index) return seg;
+        return null;
+    }
+};
+
+fn dataIndices(gpa: std.mem.Allocator, text: []const u8, open: []const u8, close: []const u8) ![]i32 {
+    const block = sliceBetween(text, open, close) orelse return &.{};
+    var list: std.ArrayList(i32) = .empty;
+    var pos: usize = 0;
+    while (std.mem.indexOfPos(u8, block, pos, "data=\"")) |at| {
+        pos = at + 6;
+        const end = std.mem.indexOfScalarPos(u8, block, pos, '"') orelse break;
+        try list.append(gpa, std.fmt.parseInt(i32, block[pos..end], 10) catch continue);
+    }
+    return list.items;
+}
+
+/// A fence variant's `1.xml`: its Stats segments and Dirs frame lists.
+pub fn readFenceStats(gpa: std.mem.Allocator, xml: []const u8) !FenceStats {
+    if (std.mem.indexOf(u8, xml, "<StatsType>Fence</StatsType>") == null) return error.NotAFence;
+    const stats_text = sliceBetween(xml, "<Stats>", "</Stats>") orelse return error.BadFenceXml;
+    var segments: std.ArrayList(FenceSegment) = .empty;
+    var pos: usize = 0;
+    while (std.mem.indexOfPos(u8, stats_text, pos, "<item Index=\"")) |start| {
+        const idx_end = std.mem.indexOfScalarPos(u8, stats_text, start + 13, '"') orelse break;
+        const index = std.fmt.parseInt(i32, stats_text[start + 13 .. idx_end], 10) catch break;
+        const next = std.mem.indexOfPos(u8, stats_text, start + 1, "<item Index=\"") orelse stats_text.len;
+        const block = stats_text[start..next];
+        pos = next;
+        var seg = FenceSegment{ .index = index, .size_x = 0, .size_y = 0, .origin_x = 0, .origin_y = 0 };
+        // The size tag's attributes start before the first '<' of the slice.
+        if (std.mem.indexOf(u8, block, "<item size_x=\"")) |at| {
+            const tag = block[at..];
+            seg.size_x = attribute(tag, "size_x") orelse 0;
+            seg.size_y = attribute(tag, "size_y") orelse 0;
+        }
+        if (std.mem.indexOf(u8, block, "<Origin ")) |at| {
+            const tag = block[at..];
+            // SFenceRPGStats::SSegmentRPGStats::ToAIUnits: Vis2AI scales the
+            // origin by 1 / fAITileXCoeff and truncates x + 0.3 to an integer.
+            const vis2ai: f32 = 1.0 / (32.0 * @sqrt(@as(f32, 2.0)) / 64.0);
+            const ox = (attribute(tag, "x") orelse 0) * vis2ai;
+            const oy = (attribute(tag, "y") orelse 0) * vis2ai;
+            seg.origin_x = @floatFromInt(@as(i32, @intFromFloat(ox + 0.3)));
+            seg.origin_y = @floatFromInt(@as(i32, @intFromFloat(oy + 0.3)));
+        }
+        try segments.append(gpa, seg);
+    }
+    const dirs_text = sliceBetween(xml, "<Dirs>", "</Dirs>") orelse return error.BadFenceXml;
+    var dirs: std.ArrayList(FenceDir) = .empty;
+    pos = 0;
+    while (std.mem.indexOfPos(u8, dirs_text, pos, "<item>")) |start| {
+        const block_start = start + 6;
+        const end = std.mem.indexOfPos(u8, dirs_text, block_start, "</item>") orelse dirs_text.len;
+        const block = dirs_text[block_start..end];
+        pos = @min(end + 7, dirs_text.len);
+        try dirs.append(gpa, .{
+            .centers = try dataIndices(gpa, block, "<Centers>", "</Centers>"),
+            .ldamages = try dataIndices(gpa, block, "<LDamages>", "</LDamages>"),
+            .rdamages = try dataIndices(gpa, block, "<RDamages>", "</RDamages>"),
+            .cdamages = try dataIndices(gpa, block, "<CDamages>", "</CDamages>"),
+        });
+    }
+    return .{ .segments = segments.items, .dirs = dirs.items };
 }
 
 /// The rows of the grid `name` (passability or visibility), two hex digits a cell.
