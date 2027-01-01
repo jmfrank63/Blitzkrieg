@@ -59,6 +59,15 @@ env:
 # it Zig 0.17 compiles every C++ object again on a new checkout, which is what the restored
 # caches never saved (23 to 45 minutes per job). Run 39035514549 before all this: 151
 # minutes and cut off; the target is under an hour.
+#
+# macOS runner capacity (2026-12-31): GitHub's hosted macos-15 arm64 pool was
+# saturated, and jobs were cancelled before they started ("The job was not
+# acquired by Runner of type hosted even after multiple attempts"). A PR run
+# asked for 13 macOS jobs (build, 4 Game, 3 Resource Editor, 2 Map Editor,
+# 2 ELK, 1 Tools). Pull requests now run only macos-build and the single
+# combined macos-pr validation job (a curated smoke of the changed areas),
+# and both feed CI result; the full product matrix runs on main and
+# workflow_dispatch.
 jobs:
 
   # Which product areas a push or PR touched (2026-10-17). Every product job
@@ -3940,7 +3949,7 @@ jobs:
 
   macos-build:
     needs: [changes]
-    if: (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || (github.event_name == 'pull_request' && needs.changes.outputs.core == 'true')) || (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || (github.event_name == 'pull_request' && (needs.changes.outputs.core == 'true' || needs.changes.outputs.editors-shared == 'true'))) || (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || (github.event_name == 'pull_request' && (needs.changes.outputs.core == 'true' || needs.changes.outputs.editors-shared == 'true'))) || (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || (github.event_name == 'pull_request' && (needs.changes.outputs.core == 'true' || needs.changes.outputs.elk == 'true'))) || (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || (github.event_name == 'pull_request' && (needs.changes.outputs.core == 'true' || needs.changes.outputs.tools == 'true')))
+    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || (github.event_name == 'pull_request' && (needs.changes.outputs.core == 'true' || needs.changes.outputs.editors-shared == 'true' || needs.changes.outputs.elk == 'true' || needs.changes.outputs.tools == 'true'))
     name: "macOS arm64 - build"
     runs-on: macos-15
     # Compiles every tier of the three product jobs once (-Dtest-mode=compile)
@@ -4173,7 +4182,7 @@ jobs:
 
   macos-game:
     needs: [changes, macos-build]
-    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || (github.event_name == 'pull_request' && needs.changes.outputs.core == 'true')
+    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'
     name: "macOS arm64 - Game (${{ matrix.label }})"
     # The standard macOS 14 runner is Apple Silicon. Keep this explicit so
     # native module tests cannot silently run on an Intel host.
@@ -4566,7 +4575,7 @@ jobs:
 
   macos-resource-editor:
     needs: [changes, macos-build]
-    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || (github.event_name == 'pull_request' && (needs.changes.outputs.core == 'true' || needs.changes.outputs.editors-shared == 'true'))
+    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'
     name: "macOS arm64 - Resource Editor (${{ matrix.label }})"
     runs-on: macos-15
     # Split from macos-game (2026-10-08) so each product shows its own result. It restores
@@ -4919,7 +4928,7 @@ jobs:
 
   macos-map-editor:
     needs: [changes, macos-build]
-    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || (github.event_name == 'pull_request' && (needs.changes.outputs.core == 'true' || needs.changes.outputs.editors-shared == 'true'))
+    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'
     name: "macOS arm64 - Map Editor (${{ matrix.label }})"
     runs-on: macos-15
     # Split from macos-game (2026-10-08) so each product shows its own result. It restores
@@ -5197,7 +5206,7 @@ jobs:
 
   macos-elk:
     needs: [changes, macos-build]
-    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || (github.event_name == 'pull_request' && (needs.changes.outputs.core == 'true' || needs.changes.outputs.elk == 'true'))
+    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'
     name: "macOS arm64 - ELK (${{ matrix.label }})"
     runs-on: macos-15
     timeout-minutes: 60
@@ -5417,7 +5426,7 @@ jobs:
 
   macos-tools:
     needs: [changes, macos-build]
-    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || (github.event_name == 'pull_request' && (needs.changes.outputs.core == 'true' || needs.changes.outputs.tools == 'true'))
+    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'
     name: "macOS arm64 - Tools (${{ matrix.label }})"
     runs-on: macos-15
     timeout-minutes: 60
@@ -5680,11 +5689,357 @@ jobs:
             !zig-out/packages/**
           if-no-files-found: ignore
 
+  # Pull requests run this single combined macOS validation job instead of the
+  # full product fan-out (2026-12-31): GitHub's hosted macos-15 arm64 pool was
+  # capacity-limited, cancelling most of a PR run's 13 macOS jobs before they
+  # started. The build job still compiles every tier; this job runs a curated
+  # smoke of each changed area on one runner, and the full product matrix
+  # stays on main and workflow_dispatch. It is a real job feeding CI result.
+  macos-pr:
+    needs: [changes, macos-build]
+    if: github.event_name == 'pull_request' && (needs.changes.outputs.core == 'true' || needs.changes.outputs.editors-shared == 'true' || needs.changes.outputs.elk == 'true' || needs.changes.outputs.tools == 'true')
+    name: "macOS arm64 - PR validation"
+    runs-on: macos-15
+    timeout-minutes: 120
+
+    # Each zig build lists what it could not take from the cache.
+    env:
+      ZIG_BUILD_SUMMARY: new
+    steps:
+      - name: Harden git HTTP
+        run: |
+          git config --global http.version HTTP/1.1
+          git config --global http.postBuffer 157286400
+
+      - name: Check out source
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          filter: blob:none
+          sparse-checkout: |
+            /*
+            !/*/
+            /Sources/
+            !/Sources/src/data/
+            # test-bk-video converts these three movies; the rest of Sources/src/data stays out.
+            /Sources/src/data/Movies/interface/smoke1.bik
+            /Sources/src/data/Movies/transition/open.bik
+            /Sources/src/data/Movies/transition/close.bik
+            /tools/
+            /vendor/
+            /Localization/
+            /Data/Maps/
+            /Data/Terrain/sets/*/tileset.xml
+            /Data/Terrain/sets/*/crosset.xml
+            /Data/Scenarios/
+            # The engine tier starts the whole game, so it needs nearly all of Data.
+            # Measured 2026-09-21 by adding trees to a symlink farm until it ran
+            # and taking them away until it stopped: 2.3 GB of the 2.8 GB tree,
+            # everything but movies, Music, Old, Bugs and Medals. Scenarios is
+            # included too, for the random missions tier.
+            /Data/*.xml
+            /Data/*.arr
+            /Data/*.spp
+            # stage.zig copies Data/THIRD-PARTY-NOTICES.txt to the install root
+            # (tools/zig/verify_runtime.zig:40), so install-game fails without it.
+            /Data/*.txt
+            # The rest of the loose files at the top of Data. Listed by name
+            # rather than as /Data/* - that would match the directories too and
+            # pull the whole 2.8 GB tree back in.
+            /Data/icon.bmp
+            /Data/icon.png
+            /Data/splash.bmp
+            /Data/resource.description
+            /Data/AmericanELK/
+            /Data/Bridges/
+            /Data/Buildings/
+            /Data/Configs/
+            /Data/Cursor/
+            /Data/ELK/
+            /Data/Editor/
+            /Data/Effects/
+            /Data/Fences/
+            /Data/Fonts/
+            /Data/Icons/
+            # The resource tiers read the Medals and Old (.unt) folders too.
+            /Data/Medals/
+            /Data/Old/
+            /Data/movies/progress/
+            /Data/movies/*.txt
+            /Data/Objects/
+            /Data/Sounds/
+            /Data/Squads/
+            /Data/Terrain/
+            /Data/Textes/
+            /Data/UI/
+            /Data/Units/
+            /Data/Water/
+            /Data/Weapons/
+          sparse-checkout-cone-mode: false
+
+      - name: Verify Apple Silicon host
+        run: |
+          test "$(uname -m)" = "arm64"
+          sw_vers
+
+      # The macOS build is 7 GB packed and about 21 GB unpacked (run 39460191996:
+      # "No space left on device" in a tier job's unpack). Removing the image's
+      # spare Xcode versions and the Android SDK leaves room for it.
+      - name: Free disk space
+        shell: bash
+        run: |
+          df -h /
+          keep=$(cd "$(xcode-select -p)/../.." && pwd -P)
+          for app in /Applications/Xcode*.app; do
+            [ -L "$app" ] && continue
+            [ "$(cd "$app" && pwd -P)" = "$keep" ] && continue
+            sudo rm -rf "$app"
+          done
+          sudo rm -rf "$HOME/Library/Android"
+          df -h /
+
+      - name: Install Zig 0.17.0
+        shell: bash
+        run: |
+          zig_host_arch="$(uname -m)"
+          case "$zig_host_arch" in
+            arm64) zig_host_arch="aarch64" ;;
+            x86_64) zig_host_arch="x86_64" ;;
+            *) echo "Unsupported macOS host architecture: $zig_host_arch" >&2; exit 1 ;;
+          esac
+          zig_archive="zig-${zig_host_arch}-macos-0.17.0.tar.xz"
+          curl --fail --location --silent --show-error \
+            "https://ziglang.org/download/0.17.0/${zig_archive}" \
+            --output "${RUNNER_TEMP}/${zig_archive}"
+          tar -xJf "${RUNNER_TEMP}/${zig_archive}" -C "${RUNNER_TEMP}"
+          zig_home="${RUNNER_TEMP}/zig-${zig_host_arch}-macos-0.17.0"
+          export PATH="${zig_home}:$PATH"
+          echo "$zig_home" >> "$GITHUB_PATH"
+          zig version
+
+      - name: Download the build
+        uses: actions/download-artifact@v8
+        with:
+          name: macos-build
+          path: ${{ runner.temp }}/bk-build
+
+      - name: Unpack the build
+        shell: bash
+        run: |
+          start=$(date +%s)
+          gparent="$HOME/.cache"
+          mkdir -p "$gparent"
+          zstd -dc "$RUNNER_TEMP/bk-build/build.tar.zst" | tar -xf -
+          zstd -dc "$RUNNER_TEMP/bk-build/global.tar.zst" | tar -C "$gparent" -xf -
+          rm -rf "$RUNNER_TEMP/bk-build"
+          echo "unpack took $(( $(date +%s) - start )) s"
+
+      # A restored or unpacked cache has new inodes and times, and Zig 0.17 then
+      # compiles every C and C++ object again although no byte changed.
+      # cache_restat writes the current stat into each manifest entry whose file
+      # still hashes to the recorded digest, so only what really changed builds.
+      - name: Restat the Zig cache
+        shell: bash
+        env:
+          BK_RESTAT_VERBOSE: "1"
+        run: zig run tools/zig/cache_restat.zig -O ReleaseFast
+
+      - name: Configure macOS SDK sysroot
+        run: echo "MACOS_SYSROOT=$(xcrun --sdk macosx --show-sdk-path)" >> "$GITHUB_ENV"
+
+      # Platform and facade smoke (core area).
+      - name: Compile StreamIO filesystem tests
+        if: needs.changes.outputs.core == 'true'
+        run: zig build -Dsystem_include_path="$MACOS_SYSROOT/usr/include" -Dsystem_framework_path="$MACOS_SYSROOT/System/Library/Frameworks" -Dlibrary_path="$MACOS_SYSROOT/usr/lib" test-platform-files -Dtarget=aarch64-macos -Dtest-mode=compile
+
+      - name: Run runtime module contract tests
+        if: needs.changes.outputs.core == 'true'
+        run: zig build -Dsystem_include_path="$MACOS_SYSROOT/usr/include" -Dsystem_framework_path="$MACOS_SYSROOT/System/Library/Frameworks" -Dlibrary_path="$MACOS_SYSROOT/usr/lib" test-platform-modules -Dtarget=aarch64-macos -Dtest-mode=run
+
+      - name: Compile platform foundation matrix
+        if: needs.changes.outputs.core == 'true'
+        run: zig build -Dsystem_include_path="$MACOS_SYSROOT/usr/include" -Dsystem_framework_path="$MACOS_SYSROOT/System/Library/Frameworks" -Dlibrary_path="$MACOS_SYSROOT/usr/lib" test-platform-foundation -Dtarget=aarch64-macos -Dtest-mode=compile
+
+      - name: Verify native runtime layout
+        if: needs.changes.outputs.core == 'true'
+        run: zig build -Dsystem_include_path="$MACOS_SYSROOT/usr/include" -Dsystem_framework_path="$MACOS_SYSROOT/System/Library/Frameworks" -Dlibrary_path="$MACOS_SYSROOT/usr/lib" verify-runtime -Dtarget=aarch64-macos -Dtest-mode=run
+
+      - name: Run native staging tests
+        if: needs.changes.outputs.core == 'true'
+        run: zig build -Dsystem_include_path="$MACOS_SYSROOT/usr/include" -Dsystem_framework_path="$MACOS_SYSROOT/System/Library/Frameworks" -Dlibrary_path="$MACOS_SYSROOT/usr/lib" test-stage -Dtarget=aarch64-macos -Dtest-mode=run
+
+      - name: Run diagnostics facade tests
+        if: needs.changes.outputs.core == 'true'
+        run: zig build -Dsystem_include_path="$MACOS_SYSROOT/usr/include" -Dsystem_framework_path="$MACOS_SYSROOT/System/Library/Frameworks" -Dlibrary_path="$MACOS_SYSROOT/usr/lib" test-platform-debug -Dtarget=aarch64-macos -Dtest-mode=run
+
+      - name: Run system facade tests
+        if: needs.changes.outputs.core == 'true'
+        run: zig build -Dsystem_include_path="$MACOS_SYSROOT/usr/include" -Dsystem_framework_path="$MACOS_SYSROOT/System/Library/Frameworks" -Dlibrary_path="$MACOS_SYSROOT/usr/lib" test-platform-system test-unicode-paths test-mods-paths -Dtarget=aarch64-macos -Dtest-mode=run
+
+      - name: SDL event translation
+        if: needs.changes.outputs.core == 'true'
+        run: zig build -Dsystem_include_path="$MACOS_SYSROOT/usr/include" -Dsystem_framework_path="$MACOS_SYSROOT/System/Library/Frameworks" -Dlibrary_path="$MACOS_SYSROOT/usr/lib" test-platform-events -Dtarget=aarch64-macos -Dtest-mode=run
+
+      - name: Run GFX GPU effect table tests
+        if: needs.changes.outputs.core == 'true'
+        run: zig build -Dsystem_include_path="$MACOS_SYSROOT/usr/include" -Dsystem_framework_path="$MACOS_SYSROOT/System/Library/Frameworks" -Dlibrary_path="$MACOS_SYSROOT/usr/lib" test-gfxgpu-core -Dtarget=aarch64-macos -Dtest-mode=run
+
+      - name: Run GFX GPU factory test
+        if: needs.changes.outputs.core == 'true'
+        run: zig build -Dsystem_include_path="$MACOS_SYSROOT/usr/include" -Dsystem_framework_path="$MACOS_SYSROOT/System/Library/Frameworks" -Dlibrary_path="$MACOS_SYSROOT/usr/lib" gfxgpu-factory-test -Dtarget=aarch64-macos -Dtest-mode=run
+
+      - name: BkMemory tests
+        if: needs.changes.outputs.core == 'true'
+        run: zig build -Dsystem_include_path="$MACOS_SYSROOT/usr/include" -Dsystem_framework_path="$MACOS_SYSROOT/System/Library/Frameworks" -Dlibrary_path="$MACOS_SYSROOT/usr/lib" test-bk-memory-zig test-bk-memory test-bk-memory-zig-host test-bk-memory-c-sources test-bk-memory-import-audit -Dtarget=aarch64-macos -Dtest-mode=run
+
+      # Tools and localisation smoke (core or tools area).
+      - name: Tools convention
+        if: needs.changes.outputs.core == 'true' || needs.changes.outputs.tools == 'true'
+        run: zig build -Dsystem_include_path="$MACOS_SYSROOT/usr/include" -Dsystem_framework_path="$MACOS_SYSROOT/System/Library/Frameworks" -Dlibrary_path="$MACOS_SYSROOT/usr/lib" test-bk-tools -Dtarget=aarch64-macos -Dtest-mode=run
+
+      - name: bk-pak
+        if: needs.changes.outputs.core == 'true' || needs.changes.outputs.tools == 'true'
+        run: zig build -Dsystem_include_path="$MACOS_SYSROOT/usr/include" -Dsystem_framework_path="$MACOS_SYSROOT/System/Library/Frameworks" -Dlibrary_path="$MACOS_SYSROOT/usr/lib" test-bk-pak -Dtarget=aarch64-macos -Dtest-mode=run
+
+      - name: bk-table
+        if: needs.changes.outputs.core == 'true' || needs.changes.outputs.tools == 'true'
+        run: zig build -Dsystem_include_path="$MACOS_SYSROOT/usr/include" -Dsystem_framework_path="$MACOS_SYSROOT/System/Library/Frameworks" -Dlibrary_path="$MACOS_SYSROOT/usr/lib" test-bk-table -Dtarget=aarch64-macos -Dtest-mode=run
+
+      - name: bk-image
+        if: needs.changes.outputs.core == 'true' || needs.changes.outputs.tools == 'true'
+        run: zig build -Dsystem_include_path="$MACOS_SYSROOT/usr/include" -Dsystem_framework_path="$MACOS_SYSROOT/System/Library/Frameworks" -Dlibrary_path="$MACOS_SYSROOT/usr/lib" test-bk-image -Dtarget=aarch64-macos -Dtest-mode=run
+
+      - name: bk-video
+        if: needs.changes.outputs.core == 'true' || needs.changes.outputs.tools == 'true'
+        run: zig build -Dsystem_include_path="$MACOS_SYSROOT/usr/include" -Dsystem_framework_path="$MACOS_SYSROOT/System/Library/Frameworks" -Dlibrary_path="$MACOS_SYSROOT/usr/lib" test-bk-video -Dtarget=aarch64-macos -Dtest-mode=run
+
+      - name: bk-font
+        if: needs.changes.outputs.core == 'true' || needs.changes.outputs.tools == 'true'
+        env:
+          BK_REQUIRE_ENGINE: "1"
+        run: zig build -Dsystem_include_path="$MACOS_SYSROOT/usr/include" -Dsystem_framework_path="$MACOS_SYSROOT/System/Library/Frameworks" -Dlibrary_path="$MACOS_SYSROOT/usr/lib" test-bk-font -Dtarget=aarch64-macos -Dtest-mode=run
+
+      - name: bk-map
+        if: needs.changes.outputs.core == 'true' || needs.changes.outputs.tools == 'true'
+        env:
+          BK_REQUIRE_ENGINE: "1"
+        run: zig build -Dsystem_include_path="$MACOS_SYSROOT/usr/include" -Dsystem_framework_path="$MACOS_SYSROOT/System/Library/Frameworks" -Dlibrary_path="$MACOS_SYSROOT/usr/lib" test-bk-map -Dtarget=aarch64-macos -Dtest-mode=run
+
+      - name: bk-sprite
+        if: needs.changes.outputs.core == 'true' || needs.changes.outputs.tools == 'true'
+        env:
+          BK_REQUIRE_ENGINE: "1"
+        run: zig build -Dsystem_include_path="$MACOS_SYSROOT/usr/include" -Dsystem_framework_path="$MACOS_SYSROOT/System/Library/Frameworks" -Dlibrary_path="$MACOS_SYSROOT/usr/lib" test-bk-sprite -Dtarget=aarch64-macos -Dtest-mode=run
+
+      - name: The game reads bk-font's font
+        if: needs.changes.outputs.core == 'true' || needs.changes.outputs.tools == 'true'
+        env:
+          BK_REQUIRE_ENGINE: "1"
+        run: zig build -Dsystem_include_path="$MACOS_SYSROOT/usr/include" -Dsystem_framework_path="$MACOS_SYSROOT/System/Library/Frameworks" -Dlibrary_path="$MACOS_SYSROOT/usr/lib" bk-font-game-reads-it -Dtarget=aarch64-macos -Dtest-mode=run
+
+      - name: Season textures
+        if: needs.changes.outputs.core == 'true' || needs.changes.outputs.tools == 'true'
+        run: zig build -Dsystem_include_path="$MACOS_SYSROOT/usr/include" -Dsystem_framework_path="$MACOS_SYSROOT/System/Library/Frameworks" -Dlibrary_path="$MACOS_SYSROOT/usr/lib" test-season-textures -Dtarget=aarch64-macos -Dtest-mode=run
+
+      # D088: the measured tiers compare against hb-view's rasters; Homebrew's harfbuzz ships it.
+      - name: Install hb-view
+        if: needs.changes.outputs.core == 'true' || needs.changes.outputs.tools == 'true'
+        run: |
+          brew install harfbuzz
+          command -v hb-view
+
+      - name: bk-* string tables
+        if: needs.changes.outputs.core == 'true' || needs.changes.outputs.tools == 'true'
+        run: zig build -Dsystem_include_path="$MACOS_SYSROOT/usr/include" -Dsystem_framework_path="$MACOS_SYSROOT/System/Library/Frameworks" -Dlibrary_path="$MACOS_SYSROOT/usr/lib" test-bk-l10n -Dtarget=aarch64-macos -Dtest-mode=run
+
+      - name: bk-* tools in ten languages
+        if: needs.changes.outputs.core == 'true' || needs.changes.outputs.tools == 'true'
+        env:
+          BK_REQUIRE_ENGINE: "1"
+        run: zig build -Dsystem_include_path="$MACOS_SYSROOT/usr/include" -Dsystem_framework_path="$MACOS_SYSROOT/System/Library/Frameworks" -Dlibrary_path="$MACOS_SYSROOT/usr/lib" test-bk-tools-l10n -Dtarget=aarch64-macos -Dtest-mode=run
+
+      - name: l10n measures
+        if: needs.changes.outputs.core == 'true' || needs.changes.outputs.tools == 'true'
+        run: zig build -Dsystem_include_path="$MACOS_SYSROOT/usr/include" -Dsystem_framework_path="$MACOS_SYSROOT/System/Library/Frameworks" -Dlibrary_path="$MACOS_SYSROOT/usr/lib" test-l10n-measure -Dtarget=aarch64-macos -Dtest-mode=run
+
+      # Editors and map smoke (core or editors-shared area). The multi-language
+      # and resource-editor auto suites stay in the full matrix on main/dispatch.
+      - name: Editor core tier
+        if: needs.changes.outputs.core == 'true' || needs.changes.outputs.editors-shared == 'true'
+        run: zig build -Dsystem_include_path="$MACOS_SYSROOT/usr/include" -Dsystem_framework_path="$MACOS_SYSROOT/System/Library/Frameworks" -Dlibrary_path="$MACOS_SYSROOT/usr/lib" test-editor-core -Dtarget=aarch64-macos -Dtest-mode=run
+
+      - name: Editor kit tier
+        if: needs.changes.outputs.core == 'true' || needs.changes.outputs.editors-shared == 'true'
+        run: zig build -Dsystem_include_path="$MACOS_SYSROOT/usr/include" -Dsystem_framework_path="$MACOS_SYSROOT/System/Library/Frameworks" -Dlibrary_path="$MACOS_SYSROOT/usr/lib" test-editor-kit -Dtarget=aarch64-macos -Dtest-mode=run
+
+      - name: Map file tier
+        if: needs.changes.outputs.core == 'true' || needs.changes.outputs.editors-shared == 'true'
+        run: zig build -Dsystem_include_path="$MACOS_SYSROOT/usr/include" -Dsystem_framework_path="$MACOS_SYSROOT/System/Library/Frameworks" -Dlibrary_path="$MACOS_SYSROOT/usr/lib" test-map-files -Dtarget=aarch64-macos -Dtest-mode=run
+
+      - name: Map editor unit tier
+        if: needs.changes.outputs.core == 'true' || needs.changes.outputs.editors-shared == 'true'
+        run: zig build -Dsystem_include_path="$MACOS_SYSROOT/usr/include" -Dsystem_framework_path="$MACOS_SYSROOT/System/Library/Frameworks" -Dlibrary_path="$MACOS_SYSROOT/usr/lib" test-map-editor-view test-map-editor-panels test-map-editor-testlaunch test-map-editor-auto -Dtarget=aarch64-macos -Dtest-mode=run
+
+      - name: Map editor host
+        if: needs.changes.outputs.core == 'true' || needs.changes.outputs.editors-shared == 'true'
+        run: zig build -Dsystem_include_path="$MACOS_SYSROOT/usr/include" -Dsystem_framework_path="$MACOS_SYSROOT/System/Library/Frameworks" -Dlibrary_path="$MACOS_SYSROOT/usr/lib" map-editor-host-check -Dtarget=aarch64-macos -Dtest-mode=run
+
+      - name: Map editor smoke
+        if: needs.changes.outputs.core == 'true' || needs.changes.outputs.editors-shared == 'true'
+        run: zig build -Dsystem_include_path="$MACOS_SYSROOT/usr/include" -Dsystem_framework_path="$MACOS_SYSROOT/System/Library/Frameworks" -Dlibrary_path="$MACOS_SYSROOT/usr/lib" map-editor-smoke -Dtarget=aarch64-macos -Dtest-mode=run
+
+      - name: Map editor engine tier
+        if: needs.changes.outputs.core == 'true' || needs.changes.outputs.editors-shared == 'true'
+        run: zig build -Dsystem_include_path="$MACOS_SYSROOT/usr/include" -Dsystem_framework_path="$MACOS_SYSROOT/System/Library/Frameworks" -Dlibrary_path="$MACOS_SYSROOT/usr/lib" test-map-editor-engine -Dtarget=aarch64-macos -Dtest-mode=run
+
+      - name: Resource core tier
+        if: needs.changes.outputs.core == 'true' || needs.changes.outputs.editors-shared == 'true'
+        run: zig build -Dsystem_include_path="$MACOS_SYSROOT/usr/include" -Dsystem_framework_path="$MACOS_SYSROOT/System/Library/Frameworks" -Dlibrary_path="$MACOS_SYSROOT/usr/lib" test-resource-core -Dtarget=aarch64-macos -Dtest-mode=run
+
+      - name: Resource model tier
+        if: needs.changes.outputs.core == 'true' || needs.changes.outputs.editors-shared == 'true'
+        run: zig build -Dsystem_include_path="$MACOS_SYSROOT/usr/include" -Dsystem_framework_path="$MACOS_SYSROOT/System/Library/Frameworks" -Dlibrary_path="$MACOS_SYSROOT/usr/lib" test-resource-model -Dtarget=aarch64-macos -Dtest-mode=run
+
+      - name: Resource mod round-trip tier
+        if: needs.changes.outputs.core == 'true' || needs.changes.outputs.editors-shared == 'true'
+        env:
+          BK_REQUIRE_ENGINE: "1"
+        run: zig build -Dsystem_include_path="$MACOS_SYSROOT/usr/include" -Dsystem_framework_path="$MACOS_SYSROOT/System/Library/Frameworks" -Dlibrary_path="$MACOS_SYSROOT/usr/lib" test-resource-mod-roundtrip -Dtarget=aarch64-macos -Dtest-mode=run
+
+      - name: Resource editor host
+        if: needs.changes.outputs.core == 'true' || needs.changes.outputs.editors-shared == 'true'
+        run: zig build -Dsystem_include_path="$MACOS_SYSROOT/usr/include" -Dsystem_framework_path="$MACOS_SYSROOT/System/Library/Frameworks" -Dlibrary_path="$MACOS_SYSROOT/usr/lib" resource-editor-host-check -Dtarget=aarch64-macos -Dtest-mode=run
+
+      - name: Resource editor smoke
+        if: needs.changes.outputs.core == 'true' || needs.changes.outputs.editors-shared == 'true'
+        run: zig build -Dsystem_include_path="$MACOS_SYSROOT/usr/include" -Dsystem_framework_path="$MACOS_SYSROOT/System/Library/Frameworks" -Dlibrary_path="$MACOS_SYSROOT/usr/lib" resource-editor-smoke -Dtarget=aarch64-macos -Dtest-mode=run
+
+      # ELK smoke (core or elk area).
+      - name: ELK core tier
+        if: needs.changes.outputs.core == 'true' || needs.changes.outputs.elk == 'true'
+        run: zig build -Dsystem_include_path="$MACOS_SYSROOT/usr/include" -Dsystem_framework_path="$MACOS_SYSROOT/System/Library/Frameworks" -Dlibrary_path="$MACOS_SYSROOT/usr/lib" test-elk-core -Dtarget=aarch64-macos -Dtest-mode=run
+
+      - name: ELK app tier
+        if: needs.changes.outputs.core == 'true' || needs.changes.outputs.elk == 'true'
+        run: zig build -Dsystem_include_path="$MACOS_SYSROOT/usr/include" -Dsystem_framework_path="$MACOS_SYSROOT/System/Library/Frameworks" -Dlibrary_path="$MACOS_SYSROOT/usr/lib" test-elk-app -Dtarget=aarch64-macos -Dtest-mode=run
+
+      - name: ELK smoke
+        if: needs.changes.outputs.core == 'true' || needs.changes.outputs.elk == 'true'
+        env:
+          BK_REQUIRE_ENGINE: "1"
+        run: zig build -Dsystem_include_path="$MACOS_SYSROOT/usr/include" -Dsystem_framework_path="$MACOS_SYSROOT/System/Library/Frameworks" -Dlibrary_path="$MACOS_SYSROOT/usr/lib" elk-smoke -Dtarget=aarch64-macos -Dtest-mode=run
+
+      - name: The game reads ELK's export
+        if: needs.changes.outputs.core == 'true' || needs.changes.outputs.elk == 'true'
+        env:
+          BK_REQUIRE_ENGINE: "1"
+        run: zig build -Dsystem_include_path="$MACOS_SYSROOT/usr/include" -Dsystem_framework_path="$MACOS_SYSROOT/System/Library/Frameworks" -Dlibrary_path="$MACOS_SYSROOT/usr/lib" elk-game-reads-it -Dtarget=aarch64-macos -Dtest-mode=run
+
   result:
     name: "CI result"
     # The one check the main branch requires (ruleset "Protect main", 2026-11-07): green when every job above passed or was
     # skipped, red when any failed or was cancelled. Required by name, so the jobs and their matrix labels may change freely.
-    needs: [changes, l10n-check, linux-build, linux-game, linux-resource-editor, linux-map-editor, linux-elk, linux-tools, windows-build, windows-game, windows-resource-editor, windows-map-editor, windows-elk, windows-tools, macos-build, macos-game, macos-resource-editor, macos-map-editor, macos-elk, macos-tools]
+    needs: [changes, l10n-check, linux-build, linux-game, linux-resource-editor, linux-map-editor, linux-elk, linux-tools, windows-build, windows-game, windows-resource-editor, windows-map-editor, windows-elk, windows-tools, macos-build, macos-pr, macos-game, macos-resource-editor, macos-map-editor, macos-elk, macos-tools]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     steps:
