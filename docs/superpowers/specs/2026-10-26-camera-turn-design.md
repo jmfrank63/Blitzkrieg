@@ -3481,14 +3481,9 @@ standing before it keep their order.
   -Dtest-mode=run` on Windows x64 debug Game: all six tests pass. In the Game on `Tutorial/tutorial6` with the
   packs copied into the installed mod, only the turned steps changed and only around the four bush kinds; with
   the packs removed the frames were as before.
-- **Left open.** Fences still use the run-time cast under a turned light; the same pack path takes their
-  precomputed shadows next. Flat terra objects create no shadow sprite at all (`CMOObject::Create` builds one
-  only for a standing terra object), so there is no run-time shadow to replace for them. The Game was checked at
-  1024x768; the 1920x1080 zoom and the full sweep are left to the maintainer.
-  Fence packs are `SSpriteAnimationFormat` (one direction, 16 frame entries over 8 rects), not `SSpritesPack`;
-  a fence's cast stands on the footprint middle of the drawn frame and along the own frame's passability axis
-  (`CMOObject::PlaceFenceCast`, `DrawVisitor`'s `fCast`), so precomputing it needs an animation-format shadow
-  pack writer and the per-frame cast map from the fence's `1.xml` stats.
+- **Left open.** Flat terra objects create no shadow sprite at all (`CMOObject::Create` builds one only for a
+  standing terra object), so there is no run-time shadow to replace for them. The Game was checked at 1024x768;
+  the 1920x1080 zoom and the full sweep are left to the maintainer.
 
 ## Precomputed prop shadows, 2026-12-31
 
@@ -3511,6 +3506,35 @@ moved to the prop folder.
   into its scratch mod, requires `1s_l1..3.san` in the prop's mod folder, asserts the Game's `shadows.log` shows
   the relit packs loaded (`BK_SHADOW_RELIT`) at the turned steps, and still holds its foot-gap, hidden-lit and
   darkness measures at all four camera steps.
+
+## Precomputed fence shadows, 2026-12-31
+
+Fences (`Data/Fences`, 21 packs) are `SSpriteAnimationFormat` packs (one animation, one direction, the frame
+entries over the segment rects), not `SSpritesPack`, and their shadow under a turned light is the drawn segment's
+picture cast on the ground (`ISpriteVisObj::SetGroundCast` and `DrawVisitor`'s `fCast`). `bk-views relight` now
+bakes that cast for every fence: each folder gets `1s_t<step>_l<light>.san` and `_h.dds` for the four camera
+steps and the three turned light indices (12 packs a folder; a full run over `Data/Fences` wrote 252 packs and
+exited 0). Each pack is an animation with the picture animation's frame entries, and frame index `f` holds the
+shadow of picture frame `f`.
+
+- **The cast baked.** For camera step `c` and light index `l`, the shadow stands on the own segment's footprint
+  middle and along its passability axis (`CMOObject::PlaceFenceCast`), with the sun's summer (0.5, 0.5) or
+  winter (1/3, 1/3) throw under light `l` (`winter` folders) and the `DrawVisitor` cast map; the picture is the
+  segment frame `TurnedFenceFrame(own, c)` extracted from the `1_h.dds` atlas. The fence's `1.xml` origins are
+  converted to AI units as `SFenceRPGStats::ToAIUnits` does (`Vis2AI`), which fixes the footprint middle and
+  keeps the cast from using the raw XML values. The bake samples the picture's alpha over four taps at each output pixel, as
+  the flora cast does, and stores black with that alpha.
+- **The Game takes it.** `CMOObject::ApplyCameraTurn`'s fence branch asks for `<folder>\1s_t<step>_l<light>` when
+  the stream exists and the light index is not 0, draws it as it lies (`SetScreenTurn(0)`, no ground cast), and
+  falls back to the run-time cast (`1` and `SetGroundCast`) when the pack is absent or fails to load. The 2003
+  shadow (`1s`) still serves light index 0. `BK_DEBUG_LOG` traces `BK_SHADOW_FENCE: <pack>` when the baked pack
+  is loaded.
+- **Build.** `objects-relight` also runs `bk-views relight Data/Fences` and installs it as `remastered/Fences`
+  and the mod's `data/fences`.
+- **Test.** `camera-turn-sun-game-reads-it`'s gap test now relights
+  `Data/Fences/ussr/summer/villagefence`, requires `1s_t1_l1`, `1s_t2_l2` and `1s_t3_l3`, asserts the Game's
+  `shadows.log` shows those packs loaded, and still holds the fence's foot-gap and darkness measures at the four
+  camera steps.
 
 ## The Tutorial 6 hill over the house, 2026-12-31
 

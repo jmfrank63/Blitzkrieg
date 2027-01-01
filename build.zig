@@ -3965,6 +3965,23 @@ pub fn build(b: *std.Build) void {
         relight_step.dependOn(&b.addInstallDirectory(.{ .source_dir = relit, .install_dir = .prefix, .install_subdir = b.fmt("remastered/Objects/{s}", .{group}) }).step);
         turn_mod_step.dependOn(&b.addInstallDirectory(.{ .source_dir = relit, .install_dir = .prefix, .install_subdir = b.fmt("remastered/mods/remastered_views/data/objects/{s}", .{group}) }).step);
     }
+    // Fences: every segment's cast shadow under each camera step and light
+    // index, baked as `<pack>s_t<step>_l<light>` animation packs inside the
+    // fence's folder (bk-views relight, CMOObject::ApplyCameraTurn).
+    {
+        const relight = b.addRunArtifact(bk_views_fast);
+        relight.setCwd(b.path("."));
+        setUserRootsForTest(relight, "bk-views-user");
+        relight.addArgs(&.{ "relight", "Data/Fences" });
+        const relit = relight.addOutputDirectoryArg("Fences");
+        _ = relight.addPrefixedDepFileOutputArg("--deps=", "deps.d");
+        relight.addFileInput(b.path(b.fmt("zig-out/bin/bk-sprite{s}", .{target.result.exeFileExt()})));
+        relight.step.dependOn(bk_sprite.install);
+        addPathDir(relight, rootPath(b, "zig-out/bin"));
+        relight.expectExitCode(0);
+        relight_step.dependOn(&b.addInstallDirectory(.{ .source_dir = relit, .install_dir = .prefix, .install_subdir = "remastered/Fences" }).step);
+        turn_mod_step.dependOn(&b.addInstallDirectory(.{ .source_dir = relit, .install_dir = .prefix, .install_subdir = "remastered/mods/remastered_views/data/fences" }).step);
+    }
 
     // 03-08 Task 1's fixture mod (tools/zig/fixtures/editor_mod/EditorTestMod),
     // for the engine-tier test's TestModsListSetAndClear and the host-check's

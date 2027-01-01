@@ -484,14 +484,45 @@ void CMOObject::ApplyCameraTurn()
 					// the wall (review 2026-11-30: "The shadow should be a single
 					// shadow").
 					const bool bCast = nLight != 0;
-					if ( bCast != bShadowCast )
+					// Under a turned light a fence's shadow is baked by bk-views
+					// relight into `1s_t<step>_l<light>` (the picture cast on the
+					// ground for that camera step and sun), a fixed image drawn as
+					// it lies; the run-time cast (SetGroundCast) is the fallback.
+					std::string szRelit;
+					if ( bCast )
+					{
+						const std::string szPack = NStr::Format( "%s\\1s_t%d_l%d", pDesc->szPath.c_str(), nCameraTurn, nLight );
+						if ( StreamExists( szPack + ".san" ) )
+							szRelit = szPack;
+					}
+					std::string szDesired = !szRelit.empty() ? szRelit : ( pDesc->szPath + ( bCast ? "\\1" : "\\1s" ) );
+					if ( szDesired != szShownFenceShadow )
 					{
 						IVisObjBuilder *pVOB = GetSingleton<IVisObjBuilder>();
-						if ( pVOB->ChangeObject( pShadow, ( pDesc->szPath + ( bCast ? "\\1" : "\\1s" ) ).c_str(), 0, SGVOT_SPRITE ) )
-							bShadowCast = bCast;
+						bool bLoaded = pVOB->ChangeObject( pShadow, szDesired.c_str(), 0, SGVOT_SPRITE ) != 0;
+						if ( !bLoaded && !szRelit.empty() )
+						{
+							// The baked pack failed to load: fall back to the run-time cast.
+							szRelit.clear();
+							szDesired = pDesc->szPath + "\\1";
+							bLoaded = pVOB->ChangeObject( pShadow, szDesired.c_str(), 0, SGVOT_SPRITE ) != 0;
+						}
+						if ( bLoaded )
+						{
+							szShownFenceShadow = szDesired;
+							bShadowCast = szDesired == pDesc->szPath + "\\1";
+							if ( !szRelit.empty() && getenv( "BK_DEBUG_LOG" ) != 0 )
+								fprintf( stderr, "BK_SHADOW_FENCE: %s\n", szRelit.c_str() );
+						}
 					}
 					int nShadowFrame = nFrame;
-					if ( bShadowCast )
+					if ( !szRelit.empty() && !bShadowCast )
+					{
+						pShadowSprite->SetGroundCast( false, VNULL3, VNULL3 );
+						pShadowSprite->SetScreenTurn( 0, false );
+						ShiftShadow( vTurnShift );
+					}
+					else if ( bShadowCast )
 					{
 						pShadowSprite->SetScreenTurn( 0, false );
 						PlaceFenceCast();

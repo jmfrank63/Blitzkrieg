@@ -277,6 +277,18 @@ test "a turned shadow reaches its object's foot: no lit ground between them, as 
             };
         }
     }
+    // The fence's shadow under a turned light is cast from its picture at run
+    // time; relighting the fence bakes one pack per camera step and light.
+    const fence_from = "Data/Fences/ussr/summer/villagefence";
+    const fence_into = try std.fs.path.join(allocator, &.{ data, "fences/ussr/summer/villagefence" });
+    try game_views.runTool(io, allocator, tool, &.{ "relight", fence_from, fence_into });
+    for ([_]u2{ 1, 2, 3 }) |light| {
+        const pack = try std.fmt.allocPrint(allocator, "{s}/1s_t{d}_l{d}.san", .{ fence_into, light, light });
+        _ = cwd.access(io, pack, .{}) catch {
+            std.debug.print("bk-views relight wrote no fence shadow pack {s}\n", .{pack});
+            return error.MissingShadowPack;
+        };
+    }
     try writeMod(io, allocator, data, "gap.xml", &gap_placed);
 
     const objects = try turn.runGameWith(io, allocator, game, root, "objects", "gap.xml", look, "ON", objects_only, 4, true);
@@ -286,6 +298,12 @@ test "a turned shadow reaches its object's foot: no lit ground between them, as 
     for ([_][]const u8{ "BK_SHADOW_RELIT:", "1s_l1", "1s_l2", "1s_l3" }) |needle| {
         if (std.mem.indexOf(u8, shadow_log, needle) == null) {
             std.debug.print("the Game did not load the relit prop shadow pack ({s} missing; see {s}/shadows.log)\n", .{ needle, root });
+            return error.MissingShadowPack;
+        }
+    }
+    for ([_][]const u8{ "BK_SHADOW_FENCE:", "1s_t1_l1", "1s_t2_l2", "1s_t3_l3" }) |needle| {
+        if (std.mem.indexOf(u8, shadow_log, needle) == null) {
+            std.debug.print("the Game did not load the relit fence shadow pack ({s} missing; see {s}/shadows.log)\n", .{ needle, root });
             return error.MissingShadowPack;
         }
     }

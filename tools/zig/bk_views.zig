@@ -286,6 +286,10 @@ pub const Bounds = formats.Bounds;
 pub const unpack = formats.unpack;
 pub const Stats = formats.Stats;
 pub const readStats = formats.readStats;
+pub const FenceAnim = formats.FenceAnim;
+pub const FenceStats = formats.FenceStats;
+pub const decodeFenceAnim = formats.decodeFenceAnim;
+pub const readFenceStats = formats.readFenceStats;
 const gridRows = formats.gridRows;
 const attribute = formats.attribute;
 pub const lockedCenter = formats.lockedCenter;
@@ -605,9 +609,22 @@ fn relightTree(ctx: *bk_tool.Context, dir: []const u8, out: []const u8) !usize {
     // its 2003 picture: noted on stdout, as a build step fails on a tool's stderr.
     if (hasName(try entries(ctx.arena, ctx.io, dir, .file), "1.san")) {
         try depDir(ctx, dir);
-        if (decodePack(ctx.arena, try readFile(ctx, try std.fs.path.join(ctx.arena, &.{ dir, "1.san" })))) |_| {
+        const san = try readFile(ctx, try std.fs.path.join(ctx.arena, &.{ dir, "1.san" }));
+        if (decodePack(ctx.arena, san)) |_| {
             made += try relightFolder(ctx, dir, out);
-        } else |err| try ctx.out.print("{s}: kept as drawn ({s})\n", .{ dir, @errorName(err) });
+        } else |err| {
+            var fence_done = false;
+            if (decodeFenceAnim(ctx.arena, san)) |anim| {
+                const xml = std.Io.Dir.cwd().readFileAlloc(ctx.io, try std.fs.path.join(ctx.arena, &.{ dir, "1.xml" }), ctx.arena, .limited(64 * 1024 * 1024)) catch null;
+                if (xml) |x| {
+                    if (readFenceStats(ctx.arena, x)) |stats| {
+                        made += try relightFence(ctx, dir, out, anim, stats, foldContains(dir, "winter"));
+                        fence_done = true;
+                    } else |_| {}
+                }
+            } else |_| {}
+            if (!fence_done) try ctx.out.print("{s}: kept as drawn ({s})\n", .{ dir, @errorName(err) });
+        }
     }
     for (try entries(ctx.arena, ctx.io, dir, .directory)) |sub| {
         made += try relightTree(ctx, try std.fs.path.join(ctx.arena, &.{ dir, sub }), try std.fs.path.join(ctx.arena, &.{ out, sub }));
@@ -1222,6 +1239,351 @@ fn precomputeRelitShadow(ctx: *bk_tool.Context, sprite_tool: []const u8, work: [
         const to = try std.fs.path.join(arena, &.{ out_dir, try std.fmt.allocPrint(arena, "{s}{s}", .{ name, suffix }) });
         cwd.rename(from, cwd, to, io) catch |err| return ctx.failKey("views.err.compose", .{ to, @errorName(err) });
     }
+}
+
+// ---------------------------------------------------------------------------
+// Precomputed fence shadows
+
+fn nextPow2(value: u32) u32 {
+    var n: u32 = 1;
+    while (n < value) n *= 2;
+    return n;
+}
+
+fn putChunk(arena: std.mem.Allocator, list: *std.ArrayList(u8), id: u8, body: []const u8) !void {
+    try list.append(arena, id);
+    const shifted: u32 = @as(u32, @intCast(body.len)) << 1;
+    if (shifted >= 256) {
+        var header: [4]u8 = undefined;
+        std.mem.writeInt(u32, header[0..4], shifted | 1, .little);
+        try list.appendSlice(arena, &header);
+    } else {
+        try list.append(arena, @intCast(shifted));
+    }
+    try list.appendSlice(arena, body);
+}
+
+fn fenceFramePicture(arena: std.mem.Allocator, atlas: Image, rect: formats.AnimRect) !Image {
+    const width: usize = @intCast(@max(0, @as(i32, rect.rect[2]) - @as(i32, rect.rect[0])));
+    const height: usize = @intCast(@max(0, @as(i32, rect.rect[3]) - @as(i32, rect.rect[1])));
+    const pixels = try arena.alloc([4]u8, @max(1, width * height));
+    @memset(pixels, .{ 0, 0, 0, 0 });
+    const aw: f64 = @floatFromInt(atlas.width);
+    const ah: f64 = @floatFromInt(atlas.height);
+    const sx: i64 = @intFromFloat(@floor(@as(f64, rect.maps[0]) * aw));
+    const sy: i64 = @intFromFloat(@floor(@as(f64, rect.maps[1]) * ah));
+    for (0..height) |y| for (0..width) |x| {
+        const from = atlas.at(sx + @as(i64, @intCast(x)), sy + @as(i64, @intCast(y))) orelse continue;
+        pixels[y * width + x] = from.*;
+    };
+    return .{ .width = @intCast(width), .height = @intCast(height), .pixels = pixels };
+}
+
+/// The cast shadow of one fence segment picture under camera step c and light
+/// index l, relative to the segment's zero cross (the Game's
+/// DrawVisitor::AddSingleSprite fCast with a fence's ground base and along).
+fn fenceCastShadow(arena: std.mem.Allocator, picture: Image, anchor: [2]i32, origin: [2]f64, m: [4]f64) !PrecomputedShadow {
+    if (picture.width == 0 or picture.height == 0) return shadowCanvas(arena, 0, 0, 1, 1);
+    const left: f64 = @floatFromInt(-anchor[0]);
+    const top: f64 = @floatFromInt(-anchor[1]);
+    const right = left + @as(f64, @floatFromInt(picture.width));
+    const bottom = top + @as(f64, @floatFromInt(picture.height));
+    const corners = [4][2]f64{
+        .{ left - 0.5, top - 0.5 },
+        .{ right - 0.5, top - 0.5 },
+        .{ left - 0.5, bottom - 0.5 },
+        .{ right - 0.5, bottom - 0.5 },
+    };
+    var min_x: i32 = std.math.maxInt(i32);
+    var max_x: i32 = std.math.minInt(i32);
+    var min_y: i32 = std.math.maxInt(i32);
+    var max_y: i32 = std.math.minInt(i32);
+    for (corners) |corner| {
+        const dx = corner[0] - origin[0];
+        const dy = corner[1] - origin[1];
+        const qx = origin[0] + m[0] * dx + m[1] * dy;
+        const qy = origin[1] + m[2] * dx + m[3] * dy;
+        min_x = @min(min_x, @as(i32, @intFromFloat(@floor(qx))) - 1);
+        max_x = @max(max_x, @as(i32, @intFromFloat(@ceil(qx))) + 1);
+        min_y = @min(min_y, @as(i32, @intFromFloat(@floor(qy))) - 1);
+        max_y = @max(max_y, @as(i32, @intFromFloat(@ceil(qy))) + 1);
+    }
+    const out = try shadowCanvas(arena, min_x, min_y, max_x, max_y);
+    const det = m[0] * m[3] - m[1] * m[2];
+    const inv = if (@abs(det) < 1e-9) [4]f64{ 1, 0, 0, 1 } else [4]f64{ m[3] / det, -m[1] / det, -m[2] / det, m[0] / det };
+    const ow: usize = out.image.width;
+    const oh: usize = out.image.height;
+    for (0..oh) |y| for (0..ow) |x| {
+        var alpha: u8 = 0;
+        for ([_]f64{ -0.25, 0.25 }) |dy_off| for ([_]f64{ -0.25, 0.25 }) |dx_off| {
+            const qx = @as(f64, @floatFromInt(min_x + @as(i32, @intCast(x)))) + dx_off;
+            const qy = @as(f64, @floatFromInt(min_y + @as(i32, @intCast(y)))) + dy_off;
+            const dx = qx - origin[0];
+            const dy = qy - origin[1];
+            const px = origin[0] + inv[0] * dx + inv[1] * dy;
+            const py = origin[1] + inv[2] * dx + inv[3] * dy;
+            const ix: i64 = @as(i64, @intFromFloat(@floor(px + @as(f64, @floatFromInt(anchor[0])) + 0.5)));
+            const iy: i64 = @as(i64, @intFromFloat(@floor(py + @as(f64, @floatFromInt(anchor[1])) + 0.5)));
+            if (ix < 0 or iy < 0 or ix >= picture.width or iy >= picture.height) continue;
+            const src = picture.pixels[@as(usize, @intCast(iy)) * picture.width + @as(usize, @intCast(ix))];
+            alpha = @max(alpha, src[3]);
+        };
+        if (alpha < shadow_alpha_ref) continue;
+        out.image.pixels[y * ow + x] = .{ 0, 0, 0, alpha };
+    };
+    return out;
+}
+
+fn fenceTurnedFrame(stats: FenceStats, frame: i32, step: i32) i32 {
+    const n_dirs = stats.dirs.len;
+    if (n_dirs == 0) return frame;
+    for (stats.dirs, 0..) |from, d| {
+        const to = stats.dirs[@intCast(@mod(@as(i32, @intCast(d)) + step, @as(i32, @intCast(n_dirs))))];
+        const froms = [4][]const i32{ from.centers, from.ldamages, from.rdamages, from.cdamages };
+        const tos = [4][]const i32{ to.centers, to.ldamages, to.rdamages, to.cdamages };
+        for (0..4) |k| {
+            for (froms[k], 0..) |idx, j| {
+                if (idx != frame) continue;
+                if (tos[k].len == 0) return frame;
+                return tos[k][j % tos[k].len];
+            }
+        }
+    }
+    return frame;
+}
+
+fn fenceFootprintMiddle(stats: FenceStats, frame: i32) [2]f64 {
+    if (stats.segment(frame)) |seg| {
+        return .{
+            @as(f64, seg.size_x) * 32.0 / 2.0 - seg.origin_x,
+            @as(f64, seg.size_y) * 32.0 / 2.0 - seg.origin_y,
+        };
+    }
+    return .{ 0, 0 };
+}
+
+const ShadowFrameLayout = struct { width: u32, height: u32, pixels: [][4]u8, ax: []i32, ay: []i32 };
+
+fn packShadowFrames(arena: std.mem.Allocator, frames: []const PrecomputedShadow) !ShadowFrameLayout {
+    const Item = struct { idx: usize, w: u32, h: u32 };
+    const items = try arena.alloc(Item, frames.len);
+    var max_w: u32 = 1;
+    for (frames, 0..) |frame, i| {
+        items[i] = .{ .idx = i, .w = frame.image.width, .h = frame.image.height };
+        max_w = @max(max_w, frame.image.width);
+    }
+    std.mem.sort(Item, items, {}, struct {
+        fn less(_: void, a: Item, b: Item) bool {
+            return a.h > b.h or (a.h == b.h and a.w > b.w);
+        }
+    }.less);
+    const ax = try arena.alloc(i32, frames.len);
+    const ay = try arena.alloc(i32, frames.len);
+    var width: u32 = nextPow2(max_w);
+    var used_h: u32 = 1;
+    while (true) {
+        var x: u32 = 0;
+        var y: u32 = 0;
+        var row_h: u32 = 0;
+        for (items) |item| {
+            if (x > 0 and x + item.w > width) {
+                y += row_h;
+                x = 0;
+                row_h = 0;
+            }
+            ax[item.idx] = @intCast(x);
+            ay[item.idx] = @intCast(y);
+            x += item.w;
+            row_h = @max(row_h, item.h);
+        }
+        used_h = y + row_h;
+        if (used_h <= width or width >= 4096) break;
+        width *= 2;
+    }
+    const height: u32 = nextPow2(@max(1, used_h));
+    const pixels = try arena.alloc([4]u8, @as(usize, width) * height);
+    @memset(pixels, .{ 0, 0, 0, 0 });
+    for (frames, 0..) |frame, i| {
+        for (0..frame.image.height) |fy| for (0..frame.image.width) |fx| {
+            const dx = @as(usize, @intCast(ax[i])) + fx;
+            const dy = @as(usize, @intCast(ay[i])) + fy;
+            pixels[dy * width + dx] = frame.image.pixels[fy * frame.image.width + fx];
+        };
+    }
+    return .{ .width = width, .height = height, .pixels = pixels, .ax = ax, .ay = ay };
+}
+
+fn writeDdsArgb8888(arena: std.mem.Allocator, image: Image) ![]u8 {
+    const count: usize = @as(usize, image.width) * image.height;
+    const out = try arena.alloc(u8, 128 + count * 4);
+    @memset(out, 0);
+    @memcpy(out[0..4], "DDS ");
+    const header = struct {
+        fn put(bytes: []u8, offset: usize, value: u32) void {
+            std.mem.writeInt(u32, bytes[offset..][0..4], value, .little);
+        }
+    }.put;
+    header(out, 4, 124);
+    header(out, 8, 0x0002100f);
+    header(out, 12, image.height);
+    header(out, 16, image.width);
+    header(out, 20, image.width * 4);
+    header(out, 28, 1);
+    header(out, 76, 32);
+    header(out, 80, 0x41);
+    header(out, 88, 32);
+    header(out, 92, 0x00ff0000);
+    header(out, 96, 0x0000ff00);
+    header(out, 100, 0x000000ff);
+    header(out, 104, 0xff000000);
+    header(out, 108, 0x00401008);
+    for (image.pixels, 0..) |pixel, i| {
+        const at = 128 + i * 4;
+        out[at] = pixel[2];
+        out[at + 1] = pixel[1];
+        out[at + 2] = pixel[0];
+        out[at + 3] = pixel[3];
+    }
+    return out;
+}
+
+fn fenceAnimBytes(arena: std.mem.Allocator, rects: []const formats.AnimRect, frames: []const i16) ![]u8 {
+    var fields: std.ArrayList(u8) = .empty;
+
+    var rects_inner: std.ArrayList(u8) = .empty;
+    var count_buf: [4]u8 = undefined;
+    std.mem.writeInt(i32, count_buf[0..4], @intCast(rects.len), .little);
+    try putChunk(arena, &rects_inner, 1, &count_buf);
+    const raw = try arena.alloc(u8, rects.len * 32);
+    for (rects, 0..) |rect, i| {
+        const p = raw[i * 32 ..][0..32];
+        for (rect.maps, 0..) |value, j| std.mem.writeInt(u32, p[j * 4 ..][0..4], @bitCast(value), .little);
+        for (rect.rect, 0..) |value, j| std.mem.writeInt(i16, p[16 + j * 2 ..][0..2], value, .little);
+        std.mem.writeInt(u32, p[24..28], @bitCast(rect.depth_left), .little);
+        std.mem.writeInt(u32, p[28..32], @bitCast(rect.depth_right), .little);
+    }
+    try putChunk(arena, &rects_inner, 2, raw);
+    try putChunk(arena, &fields, 1, rects_inner.items);
+
+    var frames_inner: std.ArrayList(u8) = .empty;
+    var frames_count: [4]u8 = undefined;
+    std.mem.writeInt(i32, frames_count[0..4], @intCast(frames.len), .little);
+    try putChunk(arena, &frames_inner, 1, &frames_count);
+    const frame_raw = try arena.alloc(u8, frames.len * 2);
+    for (frames, 0..) |frame, i| std.mem.writeInt(i16, frame_raw[i * 2 ..][0..2], frame, .little);
+    try putChunk(arena, &frames_inner, 2, frame_raw);
+    var f_a: std.ArrayList(u8) = .empty;
+    try putChunk(arena, &f_a, 1, frames_inner.items);
+    var f_b: std.ArrayList(u8) = .empty;
+    try putChunk(arena, &f_b, 1, f_a.items);
+    try putChunk(arena, &fields, 2, f_b.items);
+    const zero4 = [4]u8{ 0, 0, 0, 0 };
+    try putChunk(arena, &fields, 3, &zero4);
+    try putChunk(arena, &fields, 4, &zero4);
+    try putChunk(arena, &fields, 5, &[1]u8{0});
+
+    var w3: std.ArrayList(u8) = .empty;
+    try putChunk(arena, &w3, 1, fields.items);
+    var w2: std.ArrayList(u8) = .empty;
+    try putChunk(arena, &w2, 1, w3.items);
+    var w1: std.ArrayList(u8) = .empty;
+    try putChunk(arena, &w1, 1, w2.items);
+    var file: std.ArrayList(u8) = .empty;
+    try putChunk(arena, &file, 1, w1.items);
+    try putChunk(arena, &file, 0, &.{});
+    try putChunk(arena, &file, 2, &.{});
+    return try file.toOwnedSlice(arena);
+}
+
+/// Bakes every fence segment's cast shadow into `<out>/1s_t<step>_l<light>`
+/// (one animation pack per camera step and light index, with its `_h.dds`
+/// atlas): the fence picture cast on the ground by the scene's sun, a fixed
+/// image the Game draws as it lies in place of the run-time cast.
+fn relightFence(ctx: *bk_tool.Context, dir: []const u8, out: []const u8, anim: FenceAnim, stats: FenceStats, winter: bool) !usize {
+    const arena = ctx.arena;
+    const io = ctx.io;
+    const cwd = std.Io.Dir.cwd();
+    try depDir(ctx, dir);
+    const atlas = try readDds(arena, try readFile(ctx, try std.fs.path.join(arena, &.{ dir, "1_h.dds" })));
+    try cwd.createDirPath(io, out);
+    const count = anim.frames.len;
+    if (count == 0) return 0;
+    const factor = 32.0 * @sqrt(@as(f64, 2.0)) / 64.0;
+    var made: usize = 0;
+    for ([_]u2{ 0, 1, 2, 3 }) |c| {
+        for ([_]u2{ 1, 2, 3 }) |l| {
+            const shadows = try arena.alloc(PrecomputedShadow, count);
+            for (anim.frames, 0..) |rect_idx, fi| {
+                const rect = anim.rects[@intCast(rect_idx)];
+                const picture = try fenceFramePicture(arena, atlas, rect);
+                const own = fenceTurnedFrame(stats, @intCast(fi), (4 - @as(i32, c)) & 3);
+                const own_mid = fenceFootprintMiddle(stats, own);
+                const drawn_mid = fenceFootprintMiddle(stats, @intCast(fi));
+                var drawn_back = drawn_mid;
+                var turns: u2 = 0;
+                while (turns < c) : (turns += 1) {
+                    const nx = drawn_back[1];
+                    drawn_back[1] = -drawn_back[0];
+                    drawn_back[0] = nx;
+                }
+                const shift_vis = [2]f64{ (own_mid[0] - drawn_back[0]) * factor, (own_mid[1] - drawn_back[1]) * factor };
+                const base_vis = [2]f64{ own_mid[0] * factor, own_mid[1] * factor };
+                const base_rel = [2]f64{ base_vis[0] - shift_vis[0], base_vis[1] - shift_vis[1] };
+                const seg = stats.segment(own);
+                const along_x: f64 = if (seg) |s| (if (s.size_x > s.size_y) 1 else 0) else 0;
+                const along_y: f64 = if (seg) |s| (if (s.size_x > s.size_y) 0 else 1) else 1;
+                const origin = screenPoint(base_rel[0], base_rel[1], 0, c);
+                const fA = screenPoint(along_x, along_y, 0, c);
+                const fL = fA;
+                const fU = screenPoint(0, 0, 1, c);
+                const t_sun: f64 = if (winter) 1.0 / 3.0 else 0.5;
+                const fT = screenPoint(t_sun, t_sun, 0, l);
+                const fDet = fA[0] * fU[1] - fU[0] * fA[1];
+                var m = [4]f64{ 1, 0, 0, 1 };
+                if (@abs(fDet) >= 1e-6) {
+                    m[0] = (fL[0] * fU[1] - fT[0] * fA[1]) / fDet;
+                    m[1] = (fT[0] * fA[0] - fL[0] * fU[0]) / fDet;
+                    m[2] = (fL[1] * fU[1] - fT[1] * fA[1]) / fDet;
+                    m[3] = (fT[1] * fA[0] - fL[1] * fU[0]) / fDet;
+                }
+                const anchor = [2]i32{ -@as(i32, rect.rect[0]), -@as(i32, rect.rect[1]) };
+                shadows[fi] = try fenceCastShadow(arena, picture, anchor, origin, m);
+            }
+            const layout = try packShadowFrames(arena, shadows);
+            const name = try std.fmt.allocPrint(arena, "1s_t{d}_l{d}", .{ c, l });
+            const dds_name = try std.fmt.allocPrint(arena, "{s}_h.dds", .{name});
+            const dds = try writeDdsArgb8888(arena, .{ .width = layout.width, .height = layout.height, .pixels = layout.pixels });
+            try cwd.writeFile(io, .{ .sub_path = try std.fs.path.join(arena, &.{ out, dds_name }), .data = dds });
+            const out_rects = try arena.alloc(formats.AnimRect, count);
+            const aw: f32 = @floatFromInt(layout.width);
+            const ah: f32 = @floatFromInt(layout.height);
+            for (out_rects, 0..) |*r, i| {
+                const frame = shadows[i];
+                const wf: f32 = @floatFromInt(frame.image.width);
+                const hf: f32 = @floatFromInt(frame.image.height);
+                const axf: f32 = @floatFromInt(layout.ax[i]);
+                const ayf: f32 = @floatFromInt(layout.ay[i]);
+                r.* = .{
+                    .maps = .{ (axf + 0.5) / aw, (ayf + 0.5) / ah, (axf + wf + 0.5) / aw, (ayf + hf + 0.5) / ah },
+                    .rect = .{
+                        @intCast(frame.min_x),
+                        @intCast(frame.min_y),
+                        @intCast(frame.min_x + @as(i32, @intCast(frame.image.width))),
+                        @intCast(frame.min_y + @as(i32, @intCast(frame.image.height))),
+                    },
+                    .depth_left = 0,
+                    .depth_right = 0,
+                };
+            }
+            const frame_index = try arena.alloc(i16, count);
+            for (frame_index, 0..) |*value, i| value.* = @intCast(i);
+            const san_name = try std.fmt.allocPrint(arena, "{s}.san", .{name});
+            const san = try fenceAnimBytes(arena, out_rects, frame_index);
+            try cwd.writeFile(io, .{ .sub_path = try std.fs.path.join(arena, &.{ out, san_name }), .data = san });
+            made += 1;
+        }
+    }
+    return made;
 }
 
 // ---------------------------------------------------------------------------
