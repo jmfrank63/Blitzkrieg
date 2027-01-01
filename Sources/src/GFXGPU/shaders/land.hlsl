@@ -18,14 +18,16 @@
 // the camera drew the ground out into streaks and a shadow on the land was
 // lost.)
 //
-// Two passes of a frame draw such a picture. The ground pass (effect 307,
+// Three passes of a frame draw such a picture. The ground pass (effect 307,
 // ps_land_ground), before anything is laid on the ground: the land alone, as
 // the kept ground, over the rivers. Shadows, marks and units come after it and
-// lie on the land as they lie on the ground. The objects' pass (effect 306,
-// ps_land), with the depth test: the cliff's own pixels as effect 3 draws
-// them, and the land before the wall as the ground kept the second time, the
-// shadows on it, at the picture's depth (from the first copy that land showed
-// no shadow, though the land beside it did); the rest of the land is left
+// lie on the land as they lie on the ground. The objects' pass draws the
+// cliff's own pixels (effect 306, ps_land) at its picture's depth, then the
+// land before the wall (effect 309, ps_land_hide) at the ground's depth, as
+// the ground kept the second time, the shadows on it (from the first copy that
+// land showed no shadow, though the land beside it did). The second pass's
+// vertices carry the ground's depth, so the house behind the wall keeps its
+// pixels (Tutorial 6's Ravine 42 over House 10); the rest of the land is left
 // out, so it never hides a unit.
 Texture2D g_texture2 : register(t2, space2);
 SamplerState g_sampler2 : register(s2, space2);
@@ -47,9 +49,14 @@ float4 kept_ground(VertexOutput input) {
 float4 ps_land(VertexOutput input) : SV_Target0 {
     float4 result = g_texture0.Sample(g_sampler0, input.uv) * input.color;
     clip(g_stage.y > 0.0f ? result.a - g_stage.y : 1.0f);
-    float code = land_code(input);
-    if (code < 16.0f) return result;
-    clip(code - 24.0f);
+    clip(15.5f - land_code(input));
+    return result;
+}
+
+float4 ps_land_hide(VertexOutput input) : SV_Target0 {
+    float4 result = g_texture0.Sample(g_sampler0, input.uv) * input.color;
+    clip(g_stage.y > 0.0f ? result.a - g_stage.y : 1.0f);
+    clip(land_code(input) - 23.5f);
     return kept_ground(input);
 }
 

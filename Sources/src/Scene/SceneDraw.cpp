@@ -1005,6 +1005,21 @@ static bool DrawPackTemp( IGFX *pGFX, const SBasicSpriteInfo *pFirst )
 	pGFX->SetTexture( 1, 0 );
 	return bDrawn;
 }
+// The land before a standing cliff's wall is ground, not the upright picture
+// card its cliff's pixels stand on: in the objects' pass (g_nLandPass 2) it
+// is drawn a second time at the ground's depth (effect 309, land.hlsl's
+// ps_land_hide). Drawn at the card's depth (fZBias) that land's pixel higher
+// up the screen stood nearer than the house behind the wall and painted the
+// house away (Tutorial 6's Ravine 42 over House 10).
+static bool DrawLandHideTemp( IGFX *pGFX, const SBasicSpriteInfo *pFirst )
+{
+	pGFX->SetTexture( 1, pFirst->pLandTexture );
+	pGFX->SetShadingEffect( 309 );
+	const bool bDrawn = DrawTemp( pGFX, drawvertices, drawindices );
+	pGFX->SetShadingEffect( 3 );
+	pGFX->SetTexture( 1, 0 );
+	return bDrawn;
+}
 class CNormalDepthCalculator
 {
 	const float fZBias;
@@ -1044,6 +1059,25 @@ public:
 	{ 
 		return pInfo->relpos.z - fZBias*(square.vLeftTop.y + square.fDepthRight)*fSpriteScale + fZBias2*square.fDepthRight*fSpriteScale;
 	}
+	// The ground's depth at the screen row of a vertex (g_nLandPass 2's
+	// hiding land): past the zero cross the ground lies fZBias2 further away
+	// for every pixel up the screen, whatever the picture's card says.
+	const float GetHideZ1( const SComplexSpriteInfo *pInfo, const SSpritesPack::SSprite::SSquare &square ) const
+	{
+		return pInfo->relpos.z - fZBias2*(square.vLeftTop.y + square.fSize)*fSpriteScale;
+	}
+	const float GetHideZ2( const SComplexSpriteInfo *pInfo, const SSpritesPack::SSprite::SSquare &square ) const
+	{
+		return pInfo->relpos.z - fZBias2*square.vLeftTop.y*fSpriteScale;
+	}
+	const float GetHideZ3( const SComplexSpriteInfo *pInfo, const SSpritesPack::SSprite::SSquare &square ) const
+	{
+		return GetHideZ1( pInfo, square );
+	}
+	const float GetHideZ4( const SComplexSpriteInfo *pInfo, const SSpritesPack::SSprite::SSquare &square ) const
+	{
+		return GetHideZ2( pInfo, square );
+	}
 };
 class CTerrainDepthCalculator
 {
@@ -1056,6 +1090,23 @@ public:
 	const float GetZ2( const SComplexSpriteInfo *pInfo, const SSpritesPack::SSprite::SSquare &square ) const { return 0.999999f; }
 	const float GetZ3( const SComplexSpriteInfo *pInfo, const SSpritesPack::SSprite::SSquare &square ) const { return 0.999999f; }
 	const float GetZ4( const SComplexSpriteInfo *pInfo, const SSpritesPack::SSprite::SSquare &square ) const { return 0.999999f; }
+	const float GetHideZ1( const SComplexSpriteInfo *pInfo, const SSpritesPack::SSprite::SSquare &square ) const { return 0.999999f; }
+	const float GetHideZ2( const SComplexSpriteInfo *pInfo, const SSpritesPack::SSprite::SSquare &square ) const { return 0.999999f; }
+	const float GetHideZ3( const SComplexSpriteInfo *pInfo, const SSpritesPack::SSprite::SSquare &square ) const { return 0.999999f; }
+	const float GetHideZ4( const SComplexSpriteInfo *pInfo, const SSpritesPack::SSprite::SSquare &square ) const { return 0.999999f; }
+};
+// The same squares' vertices at the ground's depth, for the land before a
+// standing cliff's wall (g_nLandPass 2).
+template <class TDepthCalculator>
+class CLandHideDepthCalculator
+{
+	const TDepthCalculator &calculator;
+public:
+	CLandHideDepthCalculator( const TDepthCalculator &_calculator ) : calculator( _calculator ) {  }
+	const float GetZ1( const SComplexSpriteInfo *pInfo, const SSpritesPack::SSprite::SSquare &square ) const { return calculator.GetHideZ1( pInfo, square ); }
+	const float GetZ2( const SComplexSpriteInfo *pInfo, const SSpritesPack::SSprite::SSquare &square ) const { return calculator.GetHideZ2( pInfo, square ); }
+	const float GetZ3( const SComplexSpriteInfo *pInfo, const SSpritesPack::SSprite::SSquare &square ) const { return calculator.GetHideZ3( pInfo, square ); }
+	const float GetZ4( const SComplexSpriteInfo *pInfo, const SSpritesPack::SSprite::SSquare &square ) const { return calculator.GetHideZ4( pInfo, square ); }
 };
 inline const DWORD GetFlags( const float x1, const float y1, const float x2, const float y2, const float x, const float y )
 {
@@ -1359,8 +1410,8 @@ bool DrawSingleSpritesPack( const std::vector<const SSpriteInfo*> &sprites, cons
 	return DrawTemp( pGFX, drawvertices, drawindices );
 }
 template <class TDepthCalculator>
-bool DrawComplexSpritesPack( const std::vector<const SComplexSpriteInfo*> &sprites, const TDepthCalculator &calculator,
-														 const CTRect<float> &rcScreen, IGFX *pGFX )
+bool DrawComplexSpritesPackPass( const std::vector<const SComplexSpriteInfo*> &sprites, const TDepthCalculator &calculator,
+																 const CTRect<float> &rcScreen, IGFX *pGFX, const bool bHideLand )
 {
 	if ( sprites.empty() )
 		return false;
@@ -1411,7 +1462,10 @@ bool DrawComplexSpritesPack( const std::vector<const SComplexSpriteInfo*> &sprit
 				_control87( _RC_NEAR, _MCW_RC );
 				pGFX->EnableSpecular( dwSpecularCheck != 0xff000000 );
 				pGFX->SetTexture( 0, sprites[0]->pTexture );
-				DrawPackTemp( pGFX, sprites[0] );
+				if ( bHideLand )
+					DrawLandHideTemp( pGFX, sprites[0] );
+				else
+					DrawPackTemp( pGFX, sprites[0] );
 				_control87( _RC_CHOP, _MCW_RC );
 				drawvertices.resize( 0 );
 				drawvertices.reserve( nNumSquares * 4 );
@@ -1438,7 +1492,22 @@ bool DrawComplexSpritesPack( const std::vector<const SComplexSpriteInfo*> &sprit
 			}
 		}
 	}
-	return DrawPackTemp( pGFX, sprites[0] );
+	return bHideLand ? DrawLandHideTemp( pGFX, sprites[0] ) : DrawPackTemp( pGFX, sprites[0] );
+}
+template <class TDepthCalculator>
+bool DrawComplexSpritesPack( const std::vector<const SComplexSpriteInfo*> &sprites, const TDepthCalculator &calculator,
+														 const CTRect<float> &rcScreen, IGFX *pGFX )
+{
+	if ( sprites.empty() )
+		return false;
+	const bool bHideLand = g_nLandPass == 2 && sprites[0]->pLandTexture != 0;
+	bool bDrawn = DrawComplexSpritesPackPass( sprites, calculator, rcScreen, pGFX, false );
+	if ( bHideLand )
+	{
+		const CLandHideDepthCalculator<TDepthCalculator> hideCalculator( calculator );
+		bDrawn = DrawComplexSpritesPackPass( sprites, hideCalculator, rcScreen, pGFX, true ) || bDrawn;
+	}
+	return bDrawn;
 }
 void CScene::DrawSprites( CSpriteVisList &sprites, const bool bFarFirst )
 {

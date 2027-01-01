@@ -372,7 +372,7 @@ pub const Renderer = struct {
 
     // Which vertex shader a draw needs. The two "nocolor" entry points exist for
     // vertex formats that carry no GFXFVF_DIFFUSE.
-    pub const ShaderVariant = enum(u4) { untextured = 0, untextured_nocolor = 1, textured = 2, textured_nocolor = 3, textured_dual = 4, untextured_specular = 5, textured_specular = 6, textured_text = 7, textured_land = 8, textured_land_ground = 9 };
+    pub const ShaderVariant = enum(u4) { untextured = 0, untextured_nocolor = 1, textured = 2, textured_nocolor = 3, textured_dual = 4, untextured_specular = 5, textured_specular = 6, textured_text = 7, textured_land = 8, textured_land_ground = 9, textured_land_hide = 10 };
 
     fn variantEffect(variant: ShaderVariant) []const u8 {
         return switch (variant) {
@@ -386,6 +386,7 @@ pub const Renderer = struct {
             .textured_text => "text",
             .textured_land => "land",
             .textured_land_ground => "land_ground",
+            .textured_land_hide => "land_hide",
         };
     }
     fn variantVertexEntry(variant: ShaderVariant) [:0]const u8 {
@@ -397,7 +398,7 @@ pub const Renderer = struct {
             .textured_dual => "vs_textured_dual",
             .untextured_specular => "vs_untextured_specular",
             .textured_specular => "vs_textured_specular",
-            .textured_text, .textured_land, .textured_land_ground => "vs_textured",
+            .textured_text, .textured_land, .textured_land_ground, .textured_land_hide => "vs_textured",
         };
     }
     // The nocolor variants reuse the base fragment entry point, so the blob
@@ -412,6 +413,7 @@ pub const Renderer = struct {
             .textured_text => "ps_text_r8",
             .textured_land => "ps_land",
             .textured_land_ground => "ps_land_ground",
+            .textured_land_hide => "ps_land_hide",
         };
     }
     fn variantSamplerCount(variant: ShaderVariant) u32 {
@@ -420,7 +422,7 @@ pub const Renderer = struct {
             .textured, .textured_nocolor, .textured_specular, .textured_text => 1,
             .textured_dual => 2,
             // The picture, its twin and the frame's ground (land.hlsl).
-            .textured_land, .textured_land_ground => 3,
+            .textured_land, .textured_land_ground, .textured_land_hide => 3,
         };
     }
 
@@ -1451,15 +1453,18 @@ pub const Renderer = struct {
         // A standing cliff's picture with its twin and the frame's ground both at
         // hand (landForFormat, which bindDrawState asks as well).
         const land = want_texture and self.landForFormat(fvf) != null;
-        const land_ground = land and effects.find(self.shade_effect).?.shader_effect == .land_ground;
+        const land_shader = if (land) effects.find(self.shade_effect).?.shader_effect else .textured;
+        const land_ground = land_shader == .land_ground;
+        const land_hide = land_shader == .land_hide;
         const key = pipelineCacheKey(fvf, textured, blend_mode, dual, self.topology, depth) |
             (@as(u64, @intFromBool(specular != null)) << 47) | (@as(u64, @intFromBool(self.wireframe)) << 48) |
-            (@as(u64, @intFromBool(text)) << 49) | (@as(u64, @intFromBool(land)) << 50) | (@as(u64, @intFromBool(land_ground)) << 51);
+            (@as(u64, @intFromBool(text)) << 49) | (@as(u64, @intFromBool(land)) << 50) | (@as(u64, @intFromBool(land_ground)) << 51) |
+            (@as(u64, @intFromBool(land_hide)) << 52);
         if (self.pipelines.get(key)) |pipeline| return pipeline;
         const variant: ShaderVariant = if (dual)
             .textured_dual
         else if (textured)
-            (if (land_ground) .textured_land_ground else if (land) .textured_land else if (text) .textured_text else if (specular != null) .textured_specular else if (diffuse != null) .textured else .textured_nocolor)
+            (if (land_hide) .textured_land_hide else if (land_ground) .textured_land_ground else if (land) .textured_land else if (text) .textured_text else if (specular != null) .textured_specular else if (diffuse != null) .textured else .textured_nocolor)
         else
             (if (specular != null) .untextured_specular else if (diffuse != null) .untextured else .untextured_nocolor);
         const shaders = try self.ensureShaders(variant);
@@ -1546,7 +1551,7 @@ pub const Renderer = struct {
     // painted.
     fn landForFormat(self: *const Renderer, fvf: u32) ?u64 {
         const spec = effects.find(self.shade_effect) orelse return null;
-        if ((spec.shader_effect != .land and spec.shader_effect != .land_ground) or !self.ground_ready or self.ground_texture == null or self.bound_textures[0] == null) return null;
+        if ((spec.shader_effect != .land and spec.shader_effect != .land_ground and spec.shader_effect != .land_hide) or !self.ground_ready or self.ground_texture == null or self.bound_textures[0] == null) return null;
         const twin = self.bound_textures[1] orelse return null;
         const layout = vertex_layout.decodeFvf(fvf) catch return null;
         if (vertex_layout.find(layout, .texcoord, 0) == null or vertex_layout.find(layout, .diffuse, 5) == null) return null;

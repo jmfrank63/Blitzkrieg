@@ -826,6 +826,125 @@ test "shadows lie on a standing cliff's land as on the ground: the tanks' shadow
     }
 }
 
+/// The Tutorial 6 hill over the house: Ravine 42 (its kit views) with
+/// House10's 2003 picture standing 129 pixels above the ravine's zero cross
+/// on the screen, inside the land its twin marks as hiding (red 24 of 31).
+/// The land before the ravine's wall is the ground (land.hlsl), drawn after
+/// the buildings; its depth has to be the ground's, not the upright picture
+/// card's (CNormalDepthCalculator's fZBias), or it stands nearer than the
+/// house and paints the house away. Ravine 42 is `Data/Objects/TerraObjects/
+/// Common/Summer/Ravine/42`, House10 `Data/Buildings/USSR/Summer/House10`.
+const land_ravine = Object{ .name = "Ravine42", .folder = "Data/Objects/TerraObjects/Common/Summer/Ravine/42", .mod_dir = "objects/TerraObjects/Common/Summer/Ravine" };
+const land_house_folder = "Data/Buildings/USSR/Summer/House10";
+const land_ravine_ai = [2]i32{ 240, -200 };
+const land_house_ai = [2]i32{ land_ravine_ai[0] - 258, land_ravine_ai[1] + 258 };
+/// At least this much of House10's picture lies under the ravine's hiding land
+/// (12,000 pixels for its bounding box), and that much of it must survive.
+const min_house_overlap: usize = 1000;
+const min_house_kept: f64 = 0.95;
+/// Outside the house the hiding land still shows the ground's own pixels.
+const min_land_shown: f64 = 0.99;
+
+test "a house behind a standing ravine's hiding land keeps its picture" {
+    const io = testing.io;
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+
+    const game = (try game_views.envValue(allocator, "BK_VIEWS_GAME")) orelse {
+        std.debug.print("BK_VIEWS_GAME is not set: run zig build camera-turn-land-depth-game-reads-it\n", .{});
+        return error.MissingGame;
+    };
+    const tool = (try game_views.envValue(allocator, "BK_VIEWS_TOOL")) orelse return error.MissingTool;
+    const cwd = std.Io.Dir.cwd();
+    const root_rel = "zig-out/local-test/camera-turn/land-depth";
+    const root = try std.fs.path.join(allocator, &.{ try std.process.currentPathAlloc(io, allocator), root_rel });
+    cwd.deleteTree(io, root_rel) catch {};
+    const data = try std.fs.path.join(allocator, &.{ root, "mods", turn.mod_name, "data" });
+    const map = try writeStandingMod(io, allocator, data, "Data/Maps/road3d.xml");
+    const under = land_ravine.folder["Data/Objects/".len..];
+    const kit_dir = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ kit_objects_dir, under });
+    try game_views.runTool(io, allocator, tool, &.{ "kit", kit_dir, land_ravine.folder, "--own-turns", try std.fs.path.join(allocator, &.{ data, "objects", std.fs.path.dirname(under).? }) });
+    const ravine_pos = [2]i32{ shadow_middle_ai + land_ravine_ai[0], shadow_middle_ai + land_ravine_ai[1] };
+    const house_pos = [2]i32{ shadow_middle_ai + land_house_ai[0], shadow_middle_ai + land_house_ai[1] };
+    const house_item = try std.fmt.allocPrint(allocator, "<item Direction=\"0\" Player=\"-1\" ScriptID=\"-1\" HP=\"1\" FrameIndex=\"-1\"><Name>RusHouse10</Name>" ++
+        "<Position x=\"{d}\" y=\"{d}\" z=\"0\"/><Link LinkID=\"1\" Intention=\"0\" LinkWith=\"0\"/></item>", .{ house_pos[0], house_pos[1] });
+    const ravine_item = try std.fmt.allocPrint(allocator, "<item Direction=\"0\" Player=\"-1\" ScriptID=\"-1\" HP=\"1\" FrameIndex=\"-1\"><Name>{s}</Name>" ++
+        "<Position x=\"{d}\" y=\"{d}\" z=\"0\"/><Link LinkID=\"2\" Intention=\"0\" LinkWith=\"0\"/></item>", .{ land_ravine.name, ravine_pos[0], ravine_pos[1] });
+    try control.writeMap(io, allocator, data, "house.xml", map, house_item);
+    try control.writeMap(io, allocator, data, "both.xml", map, try std.mem.concat(allocator, u8, &.{ house_item, ravine_item }));
+
+    const schedule = try std.fmt.allocPrint(allocator, "g1000:hover=1000x400,g10:camera={d}x{d},g900:shot,g200:exit", .{ shadow_look, shadow_look });
+    try sunOption(io, allocator, game, root);
+    const ground_run = try control.runScheduleWith(io, allocator, game, root, turn.mod_name, "ground", "ground.xml", schedule, land_passes_off, .{ .user = "on" });
+    const ground = try control.readShot(io, allocator, ground_run.user, "g900", root, "ground");
+    const house_run = try control.runScheduleWith(io, allocator, game, root, turn.mod_name, "house", "house.xml", schedule, land_passes_off, .{ .user = "on" });
+    const house_shot = try control.readShot(io, allocator, house_run.user, "g900", root, "house-alone");
+    const both_run = try control.runScheduleWith(io, allocator, game, root, turn.mod_name, "both", "both.xml", schedule, land_passes_off, .{ .user = "on" });
+    const both = try control.readShot(io, allocator, both_run.user, "g900", root, "both");
+
+    const house_out = try std.fs.path.join(allocator, &.{ root, "sprites", "house" });
+    try game_views.runTool(io, allocator, tool, &.{ "decompose", land_house_folder, house_out });
+    const house = try game_views.decomposed(io, allocator, house_out, "1");
+    const ravine_view = try kitView(io, allocator, kit_dir, "1", 0, 0, "l");
+    const twin = try views.readRgbaPng(allocator, try cwd.readFileAlloc(io, try std.fmt.allocPrint(allocator, "{s}/1_0_t.png", .{kit_dir}), allocator, .limited(64 << 20)));
+    try testing.expectEqual(ravine_view.image.width, twin.width);
+    try testing.expectEqual(ravine_view.image.height, twin.height);
+    const ravine_zero = [2]i32{ turn.centre[0] + @divExact(land_ravine_ai[0] + land_ravine_ai[1], 2), turn.centre[1] + @divExact(land_ravine_ai[0] - land_ravine_ai[1], 4) };
+    const house_zero = [2]i32{ turn.centre[0] + @divExact(land_house_ai[0] + land_house_ai[1], 2), turn.centre[1] + @divExact(land_house_ai[0] - land_house_ai[1], 4) };
+
+    const cells: usize = turn.width * turn.height;
+    const house_here = try allocator.alloc(bool, cells);
+    const house_edge = try allocator.alloc(bool, cells);
+    @memset(house_here, false);
+    @memset(house_edge, false);
+    for (0..house.image.height) |y| for (0..house.image.width) |x| {
+        const alpha = house.image.pixels[y * house.image.width + x][3];
+        if (alpha == 0) continue;
+        const sx = house_zero[0] - house.anchor[0] + @as(i32, @intCast(x));
+        const sy = house_zero[1] - house.anchor[1] + @as(i32, @intCast(y));
+        if (sx < 0 or sy < 0 or sx >= turn.width or sy >= turn.height) continue;
+        const cell = @as(usize, @intCast(sy)) * turn.width + @as(usize, @intCast(sx));
+        house_edge[cell] = true;
+        if (alpha >= 128) house_here[cell] = true;
+    };
+
+    var overlap: usize = 0;
+    var kept: usize = 0;
+    var outside: usize = 0;
+    var shown: usize = 0;
+    for (0..twin.height) |ty| for (0..twin.width) |tx| {
+        const t = twin.pixels[ty * twin.width + tx];
+        if (t[3] < 128 or t[0] < 165) continue;
+        const sx = ravine_zero[0] - ravine_view.anchor[0] + @as(i32, @intCast(tx));
+        const sy = ravine_zero[1] - ravine_view.anchor[1] + @as(i32, @intCast(ty));
+        if (sx < 0 or sy < 0 or sx >= turn.width or sy >= turn.height) continue;
+        const byte: usize = @intCast((sy * turn.width + sx) * 4);
+        if (house_here[@as(usize, @intCast(sy)) * turn.width + @as(usize, @intCast(sx))]) {
+            overlap += 1;
+            if (closeColour(both[byte..][0..3], house_shot[byte..][0..3], 1)) kept += 1;
+        } else if (!house_edge[@as(usize, @intCast(sy)) * turn.width + @as(usize, @intCast(sx))]) {
+            outside += 1;
+            if (closeColour(both[byte..][0..3], ground[byte..][0..3], 1)) shown += 1;
+        }
+    };
+    const kept_share = @as(f64, @floatFromInt(kept)) / @as(f64, @floatFromInt(@max(overlap, 1)));
+    const shown_share = @as(f64, @floatFromInt(shown)) / @as(f64, @floatFromInt(@max(outside, 1)));
+    try cwd.writeFile(io, .{ .sub_path = try std.fs.path.join(allocator, &.{ root, "scores.txt" }), .data = try std.fmt.allocPrint(allocator, "house pixels under the ravine's hiding land: {d}, kept as the house alone: {d} ({d:.3}); land pixels beside the house: {d}, shown as the ground: {d} ({d:.3})\n", .{ overlap, kept, kept_share, outside, shown, shown_share }) });
+    if (overlap < min_house_overlap or kept_share < min_house_kept or shown_share < min_land_shown) {
+        std.debug.print("the ravine's hiding land covers the house or does not show the ground: under the land {d} house pixels, {d} kept ({d:.3}); beside it {d} land pixels, {d} ground ({d:.3}); the frames are in {s}\n", .{ overlap, kept, kept_share, outside, shown, shown_share, root });
+        return error.DrawnWrong;
+    }
+}
+
+fn closeColour(a: []const u8, b: []const u8, tolerance: u8) bool {
+    for (a, b) |x, y| {
+        const d = if (x > y) x - y else y - x;
+        if (d > tolerance) return false;
+    }
+    return true;
+}
+
 /// Frames between two actions of the menu test: a state change or a popup
 /// is there the frame after its message, and a debug Game's first menu
 /// frames are slow.
