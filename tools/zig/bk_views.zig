@@ -660,6 +660,8 @@ fn relightFolder(ctx: *bk_tool.Context, dir: []const u8, out: []const u8) !usize
                 has_shadow = true;
             }
         }
+        const laid_shadow: Image = .{ .width = shadow.width, .height = shadow.height, .pixels = try arena.dupe([4]u8, shadow.pixels) };
+        const filled: ?ShadowFill = if (!is_flora and has_shadow) try shadowFill(arena, image, laid_shadow, anchor) else null;
         var seen = false;
         for (shadow.pixels, image.pixels) |s, p| seen = seen or (s[3] > 0 and p[3] < 128);
         if (!seen) for (shadow.pixels, image.pixels) |*s, p| {
@@ -688,6 +690,10 @@ fn relightFolder(ctx: *bk_tool.Context, dir: []const u8, out: []const u8) !usize
             if (result.term != .exited or result.term.exited != 0) return ctx.failKey("views.err.compose", .{ target, result.stderr });
             for ([_][]const u8{ ".san", "_c.dds", "_h.dds", "_l.dds" }) |suffix| {
                 cwd.deleteFile(io, try std.fmt.allocPrint(arena, "{s}s{s}", .{ try std.fs.path.join(arena, &.{ out, name }), suffix })) catch {};
+            }
+            if (!is_flora and has_shadow and (std.mem.eql(u8, file.name, "1") or std.mem.eql(u8, file.name, "1w"))) {
+                const shadow_name = try std.fmt.allocPrint(arena, "{s}s_l{d}", .{ file.name, k });
+                try precomputeRelitShadow(ctx, sprite_tool, work, out, shadow_name, k, laid_shadow, anchor, filled.?);
             }
             if (is_flora and has_shadow and std.mem.eql(u8, file.name, "1")) {
                 const shadow_target = try std.fmt.allocPrint(arena, "{s}_r0_s{d}", .{ out, k });
@@ -1150,6 +1156,72 @@ fn precomputeFloraShadow(ctx: *bk_tool.Context, sprite_tool: []const u8, work: [
         return ctx.failKey("views.err.compose", .{ target, @errorName(err) });
     if (result.term != .exited or result.term.exited != 0) return ctx.failKey("views.err.compose", .{ target, result.stderr });
     dropPack(ctx, target, "1");
+}
+
+/// Bakes a non-flora object's shadow for light index k (1..3) into the
+/// object's folder as `<name>s_l<k>` (e.g. `1s_l1`, with `_c/_l/_h.dds`): the
+/// 2003 shadow flat-turned by k plus the fill of the hull's hidden part
+/// (`NShadowFill`), a fixed shadow pack the Game draws as it lies in place of
+/// the run-time lay and fill.
+fn precomputeRelitShadow(ctx: *bk_tool.Context, sprite_tool: []const u8, work: []const u8, out_dir: []const u8, name: []const u8, k: u2, shadow: Image, anchor: [2]i32, fill: ShadowFill) !void {
+    const arena = ctx.arena;
+    const io = ctx.io;
+    const cwd = std.Io.Dir.cwd();
+    const baked = try laidFloraShadow(arena, shadow, anchor, fill, k);
+    // The baked shadow on a canvas around the zero cross. Its picture is left
+    // empty but for one pixel the shadow leaves free, so compose-pack does not
+    // cut the shadow's silhouette out of the pack (the object's picture may be
+    // mirrored or turned where the shadow lies).
+    const smax_x = baked.min_x + @as(i32, @intCast(baked.image.width));
+    const smax_y = baked.min_y + @as(i32, @intCast(baked.image.height));
+    const min_x = @min(0, baked.min_x);
+    const min_y = @min(0, baked.min_y);
+    const max_x = @max(0, smax_x);
+    const max_y = @max(0, smax_y);
+    const width: u32 = @intCast(max_x - min_x);
+    const height: u32 = @intCast(max_y - min_y);
+    const pic_canvas = Image{ .width = width, .height = height, .pixels = try arena.alloc([4]u8, @as(usize, width) * height) };
+    @memset(pic_canvas.pixels, .{ 0, 0, 0, 0 });
+    const sh_canvas = Image{ .width = width, .height = height, .pixels = try arena.alloc([4]u8, @as(usize, width) * height) };
+    @memset(sh_canvas.pixels, .{ 0, 0, 0, 0 });
+    for (0..baked.image.height) |y| for (0..baked.image.width) |x| {
+        const dx = baked.min_x - min_x + @as(i32, @intCast(x));
+        const dy = baked.min_y - min_y + @as(i32, @intCast(y));
+        sh_canvas.pixels[@as(usize, @intCast(dy)) * width + @as(usize, @intCast(dx))] = baked.image.pixels[y * baked.image.width + x];
+    };
+    var free: usize = 0;
+    for (sh_canvas.pixels, 0..) |p, i| {
+        if (p[3] == 0) {
+            free = i;
+            break;
+        }
+    }
+    pic_canvas.pixels[free] = .{ 255, 255, 255, 255 };
+    try writeOut(ctx, work, "relit-picture.png", try writePng(arena, pic_canvas));
+    try writeOut(ctx, work, "relit-shadow.png", try writePng(arena, sh_canvas));
+    const target = try std.fs.path.join(arena, &.{ work, name });
+    var argv: std.ArrayList([]const u8) = .empty;
+    try argv.appendSlice(arena, &.{
+        sprite_tool,
+        "compose-pack",
+        try std.fs.path.join(arena, &.{ work, "relit-picture.png" }),
+        try std.fs.path.join(arena, &.{ work, "relit-shadow.png" }),
+        target,
+        "--zero",
+        try std.fmt.allocPrint(arena, "{d},{d}", .{ -min_x, -min_y }),
+        "--force",
+    });
+    const result = std.process.run(arena, io, .{ .argv = argv.items, .stdout_limit = .limited(1024 * 1024), .stderr_limit = .limited(1024 * 1024) }) catch |err|
+        return ctx.failKey("views.err.compose", .{ target, @errorName(err) });
+    if (result.term != .exited or result.term.exited != 0) return ctx.failKey("views.err.compose", .{ target, result.stderr });
+    // compose-pack writes the picture pack at `target` and the shadow pack at
+    // `target + "s"`: the shadow alone is kept, moved to the object folder.
+    try cwd.createDirPath(io, out_dir);
+    for (pack_suffixes) |suffix| {
+        const from = try std.fmt.allocPrint(arena, "{s}s{s}", .{ target, suffix });
+        const to = try std.fs.path.join(arena, &.{ out_dir, try std.fmt.allocPrint(arena, "{s}{s}", .{ name, suffix }) });
+        cwd.rename(from, cwd, to, io) catch |err| return ctx.failKey("views.err.compose", .{ to, @errorName(err) });
+    }
 }
 
 // ---------------------------------------------------------------------------

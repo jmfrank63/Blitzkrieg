@@ -3481,9 +3481,36 @@ standing before it keep their order.
   -Dtest-mode=run` on Windows x64 debug Game: all six tests pass. In the Game on `Tutorial/tutorial6` with the
   packs copied into the installed mod, only the turned steps changed and only around the four bush kinds; with
   the packs removed the frames were as before.
-- **Left open.** Props, fences and flat terra objects still use the run-time lay, fill and cast; the same pack
-  path takes their precomputed shadows next. The Game was checked at 1024x768; the 1920x1080 zoom and the full
-  sweep are left to the maintainer.
+- **Left open.** Fences still use the run-time cast under a turned light; the same pack path takes their
+  precomputed shadows next. Flat terra objects create no shadow sprite at all (`CMOObject::Create` builds one
+  only for a standing terra object), so there is no run-time shadow to replace for them. The Game was checked at
+  1024x768; the 1920x1080 zoom and the full sweep are left to the maintainer.
+  Fence packs are `SSpriteAnimationFormat` (one direction, 16 frame entries over 8 rects), not `SSpritesPack`;
+  a fence's cast stands on the footprint middle of the drawn frame and along the own frame's passability axis
+  (`CMOObject::PlaceFenceCast`, `DrawVisitor`'s `fCast`), so precomputing it needs an animation-format shadow
+  pack writer and the per-frame cast map from the fence's `1.xml` stats.
+
+## Precomputed prop shadows, 2026-12-31
+
+The same fixed-image rule now covers props (the `SimpleObjects` tree): `bk-views relight` writes each prop's shadow
+for light index 1 to 3 into the prop's own folder as `<pack>s_l<k>` (e.g. `1s_l3`, and `1ws_l3` for a winter pack),
+with its `_c/_l/_h.dds` atlases. The image is baked by the run-time rules: the 2003 shadow flat-turned by the light
+index plus `NShadowFill`'s fill of the hull's hidden part. The pack is composed without the picture's silhouette
+cut out of it (a prop's picture may be mirrored or turned where the shadow lies): the helper feeds `bk-sprite
+compose-pack` an empty picture with one opaque pixel the shadow leaves free, then keeps only the shadow pack,
+moved to the prop folder.
+
+- **The Game takes it.** `CMOObject::ApplyCameraTurn` prefers, for a prop whose shadow falls back to its own 2003
+  shadow (`ShadowModelPath` empty and `ModelPath` is the variant itself), the relit pack inside the folder
+  (`RelitShadowPath`: `1ws_l<l>` in winter where held, else `1s_l<l>`) and draws it as it lies (`ShowShadowPack`,
+  `SetScreenTurn(0)`), removing the run-time lay and fill there. Four-sided props take their shadow side's relit
+  pack the same way before the 2003 fallback. Kit and full-3D shadow packs (`<variant>_r<k>_s<l>`) keep precedence.
+- **Build.** `objects-relight` still runs over `Flora` and `SimpleObjects`; a full run over `SimpleObjects` wrote
+  1,125 relit packs and exited 0.
+- **Test.** `camera-turn-sun-game-reads-it`'s gap test now relights `Data/Objects/SimpleObjects/common/summer/rick`
+  into its scratch mod, requires `1s_l1..3.san` in the prop's mod folder, asserts the Game's `shadows.log` shows
+  the relit packs loaded (`BK_SHADOW_RELIT`) at the turned steps, and still holds its foot-gap, hidden-lit and
+  darkness measures at all four camera steps.
 
 ## The Tutorial 6 hill over the house, 2026-12-31
 

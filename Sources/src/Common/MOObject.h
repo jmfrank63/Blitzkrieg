@@ -37,6 +37,7 @@ class CMOObject : public CTRefCount<SMapObject>
 	void PlaceFenceCast();
 	void ShowPicture( const std::string &szFolder );
 	void ShowShadow( const std::string &szFolder );
+	void ShowShadowPack( const std::string &szPack );
 	IText* GetLocalName() const
 	{
 		if ( pLocalName == 0 )
