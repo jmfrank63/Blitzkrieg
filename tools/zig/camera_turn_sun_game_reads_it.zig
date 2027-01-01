@@ -332,12 +332,29 @@ test "a bush's shadow under a turned light is cast from its picture: as wide as 
         std.debug.print("BK_VIEWS_GAME is not set: run zig build camera-turn-sun-game-reads-it\n", .{});
         return error.MissingGame;
     };
+    const tool = (try game_views.envValue(allocator, "BK_VIEWS_TOOL")) orelse return error.MissingTool;
     const cwd = std.Io.Dir.cwd();
     const bush_scratch = scratch ++ "-bush";
     const root = try std.fs.path.join(allocator, &.{ try std.process.currentPathAlloc(io, allocator), bush_scratch });
     cwd.deleteTree(io, bush_scratch) catch {};
     const data = try std.fs.path.join(allocator, &.{ root, "mods", turn.mod_name, "data" });
     try cwd.createDirPath(io, data);
+    // The bushes' pictures relit and their shadows baked for each light
+    // (`bk-views relight`, `<variant>_r0_s<l>`): the Game draws the baked
+    // shadow image in the shadow pass, not a run-time cast of the picture.
+    const bush_folders = [_][]const u8{ "_Bush01", "_Bush02", "_Bush03", "_Bush04" };
+    for (bush_folders) |name| {
+        const from = try std.fmt.allocPrint(allocator, "Data/Objects/Flora/USSR/Summer/_NEW/{s}", .{name});
+        const into = try std.fmt.allocPrint(allocator, "{s}/objects/Flora/USSR/Summer/_NEW/{s}", .{ data, name });
+        try game_views.runTool(io, allocator, tool, &.{ "relight", from, into });
+        for (1..4) |k| {
+            const shadow_pack = try std.fmt.allocPrint(allocator, "{s}/objects/Flora/USSR/Summer/_NEW/{s}_r0_s{d}/1s.san", .{ data, name, k });
+            _ = cwd.access(io, shadow_pack, .{}) catch {
+                std.debug.print("bk-views relight wrote no baked shadow {s}\n", .{shadow_pack});
+                return error.MissingShadowPack;
+            };
+        }
+    }
     try writeMod(io, allocator, data, "bush.xml", &bush_placed);
 
     const objects = try turn.runGameWith(io, allocator, game, root, "objects", "bush.xml", look, "ON", objects_only, 4, true);
@@ -413,12 +430,26 @@ test "a fir stands on its ground point at every camera step and its shadow begin
         std.debug.print("BK_VIEWS_GAME is not set: run zig build camera-turn-sun-game-reads-it\n", .{});
         return error.MissingGame;
     };
+    const tool = (try game_views.envValue(allocator, "BK_VIEWS_TOOL")) orelse return error.MissingTool;
     const cwd = std.Io.Dir.cwd();
     const fir_scratch = scratch ++ "-fir";
     const root = try std.fs.path.join(allocator, &.{ try std.process.currentPathAlloc(io, allocator), fir_scratch });
     cwd.deleteTree(io, fir_scratch) catch {};
     const data = try std.fs.path.join(allocator, &.{ root, "mods", turn.mod_name, "data" });
     try cwd.createDirPath(io, data);
+    const fir_folders = [_][]const u8{ "FurVeryBig", "FurMedium", "FurMiddle", "FurLittle" };
+    for (fir_folders) |name| {
+        const from = try std.fmt.allocPrint(allocator, "Data/Objects/Flora/USSR/Winter/{s}", .{name});
+        const into = try std.fmt.allocPrint(allocator, "{s}/objects/Flora/USSR/Winter/{s}", .{ data, name });
+        try game_views.runTool(io, allocator, tool, &.{ "relight", from, into });
+        for (1..4) |k| {
+            const shadow_pack = try std.fmt.allocPrint(allocator, "{s}/objects/Flora/USSR/Winter/{s}_r0_s{d}/1s.san", .{ data, name, k });
+            _ = cwd.access(io, shadow_pack, .{}) catch {
+                std.debug.print("bk-views relight wrote no baked shadow {s}\n", .{shadow_pack});
+                return error.MissingShadowPack;
+            };
+        }
+    }
     var objects_placed: [fir_placed.len]Placed = undefined;
     for (fir_placed, 0..) |fir, i| objects_placed[i] = fir.placed;
     try writeMod(io, allocator, data, "fir.xml", &objects_placed);

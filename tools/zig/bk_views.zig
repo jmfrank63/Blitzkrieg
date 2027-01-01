@@ -618,13 +618,18 @@ fn relightTree(ctx: *bk_tool.Context, dir: []const u8, out: []const u8) !usize {
 /// An object's pictures (flora, props: every one-sprite pack but shadows and
 /// ground pictures) as each camera step shows them under the sun fixed in
 /// the world, `<pack>_l<k>` for k 1 to 3 in out (CMOObject::ShowPicture).
-/// The packs carry no shadow: the Game lays the object's own shadow turned
-/// with the ground.
+/// The packs carry no shadow: for flora this also bakes each light's shadow
+/// into `<variant>_r0_s<k>` beside the object (`writeFloraShadowPack`), which
+/// the Game takes before the object's own shadow and draws as a fixed image
+/// instead of casting the picture at run time.
 fn relightFolder(ctx: *bk_tool.Context, dir: []const u8, out: []const u8) !usize {
     const arena = ctx.arena;
     const io = ctx.io;
     const cwd = std.Io.Dir.cwd();
     const packs = try readPacks(ctx, dir);
+    const is_flora = foldContains(dir, "flora");
+    const is_winter = foldContains(dir, "winter");
+    const behind = floraBehind(dir);
     const stats = if (cwd.readFileAlloc(io, try std.fs.path.join(arena, &.{ dir, "1.xml" }), arena, .limited(64 * 1024 * 1024))) |xml| try readStats(arena, xml) else |_| Stats{};
     // The Game mirrors a prop on a longer rectangle at an odd step (CMOObject::ApplyCameraTurn).
     const rows = stats.passability.len;
@@ -648,9 +653,12 @@ fn relightFolder(ctx: *bk_tool.Context, dir: []const u8, out: []const u8) !usize
         // pixel the picture leaves free (an empty one does not compose).
         const shadow: Image = .{ .width = image.width, .height = image.height, .pixels = try arena.alloc([4]u8, image.pixels.len) };
         @memset(shadow.pixels, .{ 0, 0, 0, 0 });
+        var has_shadow = false;
         for (packs.files) |s| {
-            if (s.name.len == file.name.len + 1 and std.mem.startsWith(u8, s.name, file.name) and s.name[file.name.len] == 's' and s.pack.sprites.len == 1)
+            if (s.name.len == file.name.len + 1 and std.mem.startsWith(u8, s.name, file.name) and s.name[file.name.len] == 's' and s.pack.sprites.len == 1) {
                 @memcpy(shadow.pixels, (try unpack(arena, s.pack.sprites[0], s.atlas, packs.bounds)).pixels);
+                has_shadow = true;
+            }
         }
         var seen = false;
         for (shadow.pixels, image.pixels) |s, p| seen = seen or (s[3] > 0 and p[3] < 128);
@@ -664,13 +672,14 @@ fn relightFolder(ctx: *bk_tool.Context, dir: []const u8, out: []const u8) !usize
         try writeOut(ctx, work, "shadow.png", try writePng(arena, shadow));
         for ([_]u2{ 1, 2, 3 }) |k| {
             const name = try std.fmt.allocPrint(arena, "{s}_l{d}", .{ file.name, k });
-            try writeOut(ctx, work, try std.fmt.allocPrint(arena, "{s}.png", .{name}), try writePng(arena, try relightSprite(arena, image, normals, wall, k, rectangle and k % 2 == 1)));
+            const relit = try relightSprite(arena, image, normals, wall, k, rectangle and k % 2 == 1);
+            try writeOut(ctx, work, try std.fmt.allocPrint(arena, "{s}.png", .{name}), try writePng(arena, relit));
             var argv: std.ArrayList([]const u8) = .empty;
             try argv.appendSlice(arena, &.{
-                sprite_tool,                                                                    "compose-pack",
+                sprite_tool,                                                                                "compose-pack",
                 try std.fs.path.join(arena, &.{ work, try std.fmt.allocPrint(arena, "{s}.png", .{name}) }), shadow_png,
-                try std.fs.path.join(arena, &.{ out, name }),                                     "--zero",
-                try std.fmt.allocPrint(arena, "{d},{d}", .{ anchor[0], anchor[1] }),               "--force",
+                try std.fs.path.join(arena, &.{ out, name }),                                               "--zero",
+                try std.fmt.allocPrint(arena, "{d},{d}", .{ anchor[0], anchor[1] }),                        "--force",
             });
             if (rows > 0) try argv.appendSlice(arena, &.{ "--pass", try std.mem.join(arena, "/", stats.passability), "--locked", try std.fmt.allocPrint(arena, "{d},{d}", .{ locked[0], locked[1] }) });
             const target = try std.fs.path.join(arena, &.{ out, name });
@@ -680,11 +689,467 @@ fn relightFolder(ctx: *bk_tool.Context, dir: []const u8, out: []const u8) !usize
             for ([_][]const u8{ ".san", "_c.dds", "_h.dds", "_l.dds" }) |suffix| {
                 cwd.deleteFile(io, try std.fmt.allocPrint(arena, "{s}s{s}", .{ try std.fs.path.join(arena, &.{ out, name }), suffix })) catch {};
             }
+            if (is_flora and has_shadow and std.mem.eql(u8, file.name, "1")) {
+                const shadow_target = try std.fmt.allocPrint(arena, "{s}_r0_s{d}", .{ out, k });
+                try precomputeFloraShadow(ctx, sprite_tool, work, shadow_target, k, image, shadow, relit, anchor, behind, is_winter, stats, rows);
+            }
             made += 1;
         }
     }
     cwd.deleteTree(io, work) catch {};
     return made;
+}
+
+// ---------------------------------------------------------------------------
+// Precomputed flora shadows
+
+const shadow_alpha_ref: u8 = 50;
+const shadow_turn_offset = struct {
+    fn apply(x: *f64, y: *f64) void {
+        const nx = 2.0 * y.*;
+        y.* = -x.* / 2.0;
+        x.* = nx;
+    }
+    fn unapply(x: *f64, y: *f64) void {
+        const nx = -2.0 * y.*;
+        y.* = x.* / 2.0;
+        x.* = nx;
+    }
+};
+
+fn foldChar(c: u8) u8 {
+    return if (c >= 'A' and c <= 'Z') c + ('a' - 'A') else c;
+}
+
+fn foldContains(text: []const u8, needle: []const u8) bool {
+    if (needle.len == 0) return true;
+    if (needle.len > text.len) return false;
+    var i: usize = 0;
+    while (i + needle.len <= text.len) : (i += 1) {
+        var same = true;
+        for (needle, 0..) |c, j| {
+            if (foldChar(text[i + j]) != foldChar(c)) {
+                same = false;
+                break;
+            }
+        }
+        if (same) return true;
+    }
+    return false;
+}
+
+/// `NCameraTurn::FloraBodyBehind` for a folder path.
+fn floraBehind(dir: []const u8) f64 {
+    const kinds = [_]struct { folder: []const u8, behind: f64 }{
+        .{ .folder = "\\flora\\ussr\\winter\\furbig", .behind = 12.0 },
+        .{ .folder = "\\flora\\ussr\\winter\\furlittle", .behind = 16.0 },
+        .{ .folder = "\\flora\\ussr\\winter\\furmiddle", .behind = 20.0 },
+        .{ .folder = "\\flora\\ussr\\winter\\furmedium", .behind = 24.0 },
+        .{ .folder = "\\flora\\ussr\\winter\\furverybig", .behind = 36.0 },
+        .{ .folder = "\\flora\\ussr\\summer\\_new\\_furlittle", .behind = 44.0 },
+    };
+    var norm_buf: [1024]u8 = undefined;
+    var n: usize = @min(dir.len, norm_buf.len);
+    for (0..n) |i| {
+        const c = dir[i];
+        norm_buf[i] = if (c == '/') '\\' else foldChar(c);
+    }
+    while (n > 0 and norm_buf[n - 1] == '\\') n -= 1;
+    const norm = norm_buf[0..n];
+    for (kinds) |kind| {
+        if (norm.len >= kind.folder.len and std.mem.eql(u8, norm[norm.len - kind.folder.len ..], kind.folder))
+            return kind.behind;
+    }
+    return 0;
+}
+
+/// The 2003 camera's screen rows for world vectors under camera step k:
+/// `(x, y, z)` -> `(sx, sy)` in world units (the 2003 camera projects world x
+/// to (1, 1/2) and world y to (1, -1/2); the vertical is 0.866 of the ground
+/// unit). `k` turns the world by +90 degrees a step, as the camera does.
+fn screenPoint(x: f64, y: f64, z: f64, k: u2) [2]f64 {
+    var rx = x;
+    var ry = y;
+    var i: u2 = 0;
+    while (i < k) : (i += 1) {
+        const nx = -ry;
+        ry = rx;
+        rx = nx;
+    }
+    return .{
+        (rx + ry) * std.math.sqrt1_2,
+        (rx - ry) * 0.35355339059327373 - z * 0.8660254037844386,
+    };
+}
+
+const ShadowPoint = struct { x: i32, y: i32 };
+
+fn lessShadowPoint(_: void, a: ShadowPoint, b: ShadowPoint) bool {
+    return a.x < b.x or (a.x == b.x and a.y < b.y);
+}
+
+fn shadowCross(o: ShadowPoint, a: ShadowPoint, b: ShadowPoint) i64 {
+    return @as(i64, a.x - o.x) * @as(i64, b.y - o.y) - @as(i64, a.y - o.y) * @as(i64, b.x - o.x);
+}
+
+fn shadowHull(arena: std.mem.Allocator, points: []ShadowPoint) ![]ShadowPoint {
+    if (points.len < 3) return points;
+    const sorted = try arena.dupe(ShadowPoint, points);
+    std.mem.sort(ShadowPoint, sorted, {}, lessShadowPoint);
+    const hull = try arena.alloc(ShadowPoint, sorted.len * 2);
+    var k: usize = 0;
+    for (sorted) |p| {
+        while (k >= 2 and shadowCross(hull[k - 2], hull[k - 1], p) <= 0) k -= 1;
+        hull[k] = p;
+        k += 1;
+    }
+    var i: isize = @as(isize, @intCast(sorted.len)) - 2;
+    const t: usize = k + 1;
+    while (i >= 0) : (i -= 1) {
+        const p = sorted[@intCast(i)];
+        while (k >= t and shadowCross(hull[k - 2], hull[k - 1], p) <= 0) k -= 1;
+        hull[k] = p;
+        k += 1;
+    }
+    if (k > 1) k -= 1;
+    return hull[0..k];
+}
+
+fn shadowInsideHull(hull: []const ShadowPoint, p: ShadowPoint) bool {
+    if (hull.len < 3) return false;
+    for (0..hull.len) |i| {
+        if (shadowCross(hull[i], hull[(i + 1) % hull.len], p) < 0) return false;
+    }
+    return true;
+}
+
+/// What `NShadowFill::Make` decides for a 2003 picture and its shadow: whether
+/// the picture casts (the hull's hidden part is at least what the shadow shows).
+fn castWins(arena: std.mem.Allocator, picture: Image, shadow: Image, anchor: [2]i32) !bool {
+    const w: usize = shadow.width;
+    const h: usize = shadow.height;
+    var points: std.ArrayList(ShadowPoint) = .empty;
+    try points.append(arena, .{ .x = 0, .y = 0 });
+    var shown: usize = 0;
+    for (0..h) |y| for (0..w) |x| {
+        if (shadow.pixels[y * w + x][3] >= shadow_alpha_ref) {
+            try points.append(arena, .{ .x = @as(i32, @intCast(x)) - anchor[0], .y = @as(i32, @intCast(y)) - anchor[1] });
+            shown += 1;
+        }
+    };
+    const hull = try shadowHull(arena, points.items);
+    if (hull.len < 3) return false;
+    var hidden: usize = 0;
+    for (0..h) |y| for (0..w) |x| {
+        const p = ShadowPoint{ .x = @as(i32, @intCast(x)) - anchor[0], .y = @as(i32, @intCast(y)) - anchor[1] };
+        if (!shadowInsideHull(hull, p)) continue;
+        const shadow_on = shadow.pixels[y * w + x][3] >= shadow_alpha_ref;
+        const picture_on = picture.pixels[y * w + x][3] >= shadow_alpha_ref;
+        if (!shadow_on and picture_on) hidden += 1;
+    };
+    return hidden >= shown;
+}
+
+const ShadowFill = struct { on: []bool, rgb: [3]u8, alpha: u8 };
+
+/// The fill `NShadowFill::Make` draws for the part of the hull the picture hid
+/// at step 0, with the first opaque 5 x 5 shadow texel's colour.
+fn shadowFill(arena: std.mem.Allocator, picture: Image, shadow: Image, anchor: [2]i32) !ShadowFill {
+    const w: usize = shadow.width;
+    const h: usize = shadow.height;
+    var points: std.ArrayList(ShadowPoint) = .empty;
+    try points.append(arena, .{ .x = 0, .y = 0 });
+    for (0..h) |y| for (0..w) |x| {
+        if (shadow.pixels[y * w + x][3] >= shadow_alpha_ref)
+            try points.append(arena, .{ .x = @as(i32, @intCast(x)) - anchor[0], .y = @as(i32, @intCast(y)) - anchor[1] });
+    };
+    const hull = try shadowHull(arena, points.items);
+    const on = try arena.alloc(bool, w * h);
+    @memset(on, false);
+    if (hull.len >= 3) for (0..h) |y| for (0..w) |x| {
+        const p = ShadowPoint{ .x = @as(i32, @intCast(x)) - anchor[0], .y = @as(i32, @intCast(y)) - anchor[1] };
+        if (!shadowInsideHull(hull, p)) continue;
+        const shadow_on = shadow.pixels[y * w + x][3] >= shadow_alpha_ref;
+        const picture_on = picture.pixels[y * w + x][3] >= shadow_alpha_ref;
+        on[y * w + x] = !shadow_on and picture_on;
+    };
+    var rgb = [3]u8{ 0, 0, 0 };
+    var alpha: u8 = 0;
+    var found = false;
+    if (h >= 5 and w >= 5) {
+        for (2..h - 2) |y| {
+            for (2..w - 2) |x| {
+                var all_opaque = true;
+                for (0..5) |i| for (0..5) |j| {
+                    if (shadow.pixels[(y + i - 2) * w + x + j - 2][3] < 128) all_opaque = false;
+                };
+                if (all_opaque) {
+                    const p = shadow.pixels[y * w + x];
+                    rgb = .{ p[0], p[1], p[2] };
+                    alpha = p[3];
+                    found = true;
+                    break;
+                }
+            }
+            if (found) break;
+        }
+    }
+    return .{ .on = on, .rgb = rgb, .alpha = alpha };
+}
+
+pub const PrecomputedShadow = struct {
+    image: Image,
+    /// The canvas's top-left screen offset from the zero cross.
+    min_x: i32,
+    min_y: i32,
+};
+
+fn shadowCanvas(arena: std.mem.Allocator, min_x: i32, min_y: i32, max_x: i32, max_y: i32) !PrecomputedShadow {
+    const w: u32 = @intCast(@max(1, max_x - min_x));
+    const h: u32 = @intCast(@max(1, max_y - min_y));
+    const pixels = try arena.alloc([4]u8, @as(usize, w) * h);
+    @memset(pixels, .{ 0, 0, 0, 0 });
+    return .{ .image = .{ .width = w, .height = h, .pixels = pixels }, .min_x = min_x, .min_y = min_y };
+}
+
+/// The cast shadow of a round object's 2003 picture (`ISpriteVisObj::
+/// VisitRoundCast` / DrawVisitor's `fCast`), baked for camera step k as a
+/// fixed image relative to the zero cross.
+pub fn castFloraShadow(arena: std.mem.Allocator, picture: Image, anchor: [2]i32, k: u2, behind: f64, winter: bool) !PrecomputedShadow {
+    // vCastAlong: the ground direction the screen shows level.
+    const sy_x = screenPoint(1, 0, 0, k)[1];
+    const sy_y = screenPoint(0, 1, 0, k)[1];
+    var ax = sy_y;
+    var ay = -sy_x;
+    const alen = @sqrt(ax * ax + ay * ay);
+    if (alen < 1e-9) {
+        ax = 1;
+        ay = 0;
+    } else {
+        ax /= alen;
+        ay /= alen;
+    }
+    // The engine keeps the cast axis pointing to screen-right before it picks
+    // the laid axis (DrawVisitor::AddSingleSprite): the laid axis turns on the
+    // sign of their dot product, and at the lights where the two are square
+    // the cast would mirror across the throw with the other sign.
+    if (screenPoint(ax, ay, 0, k)[0] < 0) {
+        ax = -ax;
+        ay = -ay;
+    }
+    // vSunThrow (Data/consts.xml Scene.SunLight): the sun's ground throw.
+    const t: f64 = if (winter) 1.0 / 3.0 else 0.5;
+    var lx = -t;
+    var ly = t;
+    if (lx * ax + ly * ay < 0) {
+        lx = -lx;
+        ly = -ly;
+    }
+    const llen = @sqrt(lx * lx + ly * ly);
+    lx /= llen;
+    ly /= llen;
+    const fAX = screenPoint(ax, ay, 0, k)[0];
+    const fAY = screenPoint(ax, ay, 0, k)[1];
+    const fLX = screenPoint(lx, ly, 0, k)[0];
+    const fLY = screenPoint(lx, ly, 0, k)[1];
+    const fUX: f64 = 0;
+    const fUY = screenPoint(0, 0, 1, k)[1];
+    const fTX = screenPoint(t, t, 0, k)[0];
+    const fTY = screenPoint(t, t, 0, k)[1];
+    const fDet = fAX * fUY - fUX * fAY;
+    var f = [4]f64{ 1, 0, 0, 1 };
+    if (@abs(fDet) >= 1e-6) {
+        f[0] = (fLX * fUY - fTX * fAY) / fDet;
+        f[1] = (fTX * fAX - fLX * fUX) / fDet;
+        f[2] = (fLY * fUY - fTY * fAY) / fDet;
+        f[3] = (fTY * fAX - fLY * fUX) / fDet;
+    }
+    var ox: f64 = 0;
+    var oy: f64 = 0;
+    if (behind != 0) {
+        var wx = -ay;
+        var wy = ax;
+        if (screenPoint(wx, wy, 0, k)[1] > 0) {
+            wx = -wx;
+            wy = -wy;
+        }
+        ox = screenPoint(wx, wy, 0, k)[0] * behind;
+        oy = screenPoint(wx, wy, 0, k)[1] * behind;
+    }
+    const cast = struct {
+        fn point(p: [2]f64, origin_x: f64, origin_y: f64, m: [4]f64) [2]f64 {
+            const dx = p[0] - origin_x;
+            const dy = p[1] - origin_y;
+            return .{ origin_x + m[0] * dx + m[1] * dy, origin_y + m[2] * dx + m[3] * dy };
+        }
+    }.point;
+    const pmin_x = -anchor[0];
+    const pmin_y = -anchor[1];
+    const pmax_x = @as(i32, @intCast(picture.width)) - anchor[0];
+    const pmax_y = @as(i32, @intCast(picture.height)) - anchor[1];
+    const corners = [4][2]f64{
+        .{ @floatFromInt(pmin_x), @floatFromInt(pmin_y) },
+        .{ @floatFromInt(pmax_x), @floatFromInt(pmin_y) },
+        .{ @floatFromInt(pmin_x), @floatFromInt(pmax_y) },
+        .{ @floatFromInt(pmax_x), @floatFromInt(pmax_y) },
+    };
+    var min_x: i32 = 0;
+    var max_x: i32 = 0;
+    var min_y: i32 = 0;
+    var max_y: i32 = 0;
+    for (corners) |c| {
+        const q = cast(c, ox, oy, f);
+        min_x = @min(min_x, @as(i32, @intFromFloat(@floor(q[0]))));
+        max_x = @max(max_x, @as(i32, @intFromFloat(@ceil(q[0]))));
+        min_y = @min(min_y, @as(i32, @intFromFloat(@floor(q[1]))));
+        max_y = @max(max_y, @as(i32, @intFromFloat(@ceil(q[1]))));
+    }
+    const out = try shadowCanvas(arena, min_x, min_y, max_x, max_y);
+    const det_f = f[0] * f[3] - f[1] * f[2];
+    const inv = if (@abs(det_f) < 1e-9) [4]f64{ 1, 0, 0, 1 } else [4]f64{ f[3] / det_f, -f[1] / det_f, -f[2] / det_f, f[0] / det_f };
+    const ow: usize = out.image.width;
+    const oh: usize = out.image.height;
+    for (0..oh) |y| for (0..ow) |x| {
+        var alpha: u8 = 0;
+        // Four taps over the output pixel, the largest alpha kept: a thin
+        // stem (a bush's near side) survives a half-pixel sampling step.
+        for ([_]f64{ -0.25, 0.25 }) |dy_off| for ([_]f64{ -0.25, 0.25 }) |dx_off| {
+            const sx_off = @as(f64, @floatFromInt(min_x + @as(i32, @intCast(x)))) + 0.5 + dx_off;
+            const sy_off = @as(f64, @floatFromInt(min_y + @as(i32, @intCast(y)))) + 0.5 + dy_off;
+            const dx = sx_off - ox;
+            const dy = sy_off - oy;
+            const px = ox + inv[0] * dx + inv[1] * dy;
+            const py = oy + inv[2] * dx + inv[3] * dy;
+            const ix: i64 = @as(i64, @intFromFloat(@floor(px + 0.5))) + anchor[0];
+            const iy: i64 = @as(i64, @intFromFloat(@floor(py + 0.5))) + anchor[1];
+            if (ix < 0 or iy < 0 or ix >= picture.width or iy >= picture.height) continue;
+            const src = picture.pixels[@as(usize, @intCast(iy)) * picture.width + @as(usize, @intCast(ix))];
+            alpha = @max(alpha, src[3]);
+        };
+        if (alpha < shadow_alpha_ref) continue;
+        out.image.pixels[y * ow + x] = .{ 0, 0, 0, alpha };
+    };
+    return out;
+}
+
+/// The laid 2003 shadow plus the fill of what its picture hid at step 0,
+/// flat-turned by light index k as `SetScreenTurn` draws it.
+fn laidFloraShadow(arena: std.mem.Allocator, shadow: Image, anchor: [2]i32, fill: ShadowFill, k: u2) !PrecomputedShadow {
+    const w: usize = shadow.width;
+    const h: usize = shadow.height;
+    const src = try arena.alloc([4]u8, w * h);
+    @memset(src, .{ 0, 0, 0, 0 });
+    for (0..h) |y| for (0..w) |x| {
+        const p = shadow.pixels[y * w + x];
+        if (p[3] >= shadow_alpha_ref) {
+            src[y * w + x] = p;
+        } else if (fill.on[y * w + x] and fill.alpha > 0) {
+            src[y * w + x] = .{ fill.rgb[0], fill.rgb[1], fill.rgb[2], fill.alpha };
+        }
+    };
+    const smin_x = -anchor[0];
+    const smin_y = -anchor[1];
+    const smax_x = @as(i32, @intCast(w)) - anchor[0];
+    const smax_y = @as(i32, @intCast(h)) - anchor[1];
+    const corners = [4][2]f64{
+        .{ @floatFromInt(smin_x), @floatFromInt(smin_y) },
+        .{ @floatFromInt(smax_x), @floatFromInt(smin_y) },
+        .{ @floatFromInt(smin_x), @floatFromInt(smax_y) },
+        .{ @floatFromInt(smax_x), @floatFromInt(smax_y) },
+    };
+    var min_x: i32 = 0;
+    var max_x: i32 = 0;
+    var min_y: i32 = 0;
+    var max_y: i32 = 0;
+    for (corners) |c| {
+        var tx = c[0];
+        var ty = c[1];
+        var i: u2 = 0;
+        while (i < k) : (i += 1) shadow_turn_offset.apply(&tx, &ty);
+        min_x = @min(min_x, @as(i32, @intFromFloat(@floor(tx))));
+        max_x = @max(max_x, @as(i32, @intFromFloat(@ceil(tx))));
+        min_y = @min(min_y, @as(i32, @intFromFloat(@floor(ty))));
+        max_y = @max(max_y, @as(i32, @intFromFloat(@ceil(ty))));
+    }
+    const out = try shadowCanvas(arena, min_x, min_y, max_x, max_y);
+    const ow: usize = out.image.width;
+    const oh: usize = out.image.height;
+    for (0..oh) |y| for (0..ow) |x| {
+        var tx = @as(f64, @floatFromInt(min_x + @as(i32, @intCast(x))));
+        var ty = @as(f64, @floatFromInt(min_y + @as(i32, @intCast(y))));
+        var i: u2 = 0;
+        while (i < k) : (i += 1) shadow_turn_offset.unapply(&tx, &ty);
+        const ix: i64 = @as(i64, @intFromFloat(@round(tx))) + anchor[0];
+        const iy: i64 = @as(i64, @intFromFloat(@round(ty))) + anchor[1];
+        if (ix < 0 or iy < 0 or ix >= w or iy >= h) continue;
+        const p = src[@as(usize, @intCast(iy)) * w + @as(usize, @intCast(ix))];
+        if (p[3] == 0) continue;
+        out.image.pixels[y * ow + x] = p;
+    };
+    return out;
+}
+
+/// Bakes flora's shadow for light index k (1..3) into
+/// `<variant>_r0_s<k>/1s.san` and its atlases, a fixed image the Game draws in
+/// the shadow pass in place of the run-time cast or fill.
+fn precomputeFloraShadow(ctx: *bk_tool.Context, sprite_tool: []const u8, work: []const u8, target: []const u8, k: u2, picture: Image, shadow: Image, relit: Image, anchor: [2]i32, behind: f64, winter: bool, stats: Stats, rows: usize) !void {
+    const arena = ctx.arena;
+    const io = ctx.io;
+    const cwd = std.Io.Dir.cwd();
+    const cast = try castWins(arena, picture, shadow, anchor);
+    const baked = if (cast)
+        try castFloraShadow(arena, picture, anchor, k, behind, winter)
+    else blk: {
+        const fill = try shadowFill(arena, picture, shadow, anchor);
+        break :blk try laidFloraShadow(arena, shadow, anchor, fill, k);
+    };
+    // One canvas for the relit picture and the baked shadow, holding both
+    // around the same zero cross.
+    const pmin_x = -anchor[0];
+    const pmin_y = -anchor[1];
+    const pmax_x = @as(i32, @intCast(relit.width)) - anchor[0];
+    const pmax_y = @as(i32, @intCast(relit.height)) - anchor[1];
+    const smax_x = baked.min_x + @as(i32, @intCast(baked.image.width));
+    const smax_y = baked.min_y + @as(i32, @intCast(baked.image.height));
+    const min_x = @min(pmin_x, baked.min_x);
+    const min_y = @min(pmin_y, baked.min_y);
+    const max_x = @max(pmax_x, smax_x);
+    const max_y = @max(pmax_y, smax_y);
+    const width: u32 = @intCast(max_x - min_x);
+    const height: u32 = @intCast(max_y - min_y);
+    const pic_canvas = Image{ .width = width, .height = height, .pixels = try arena.alloc([4]u8, @as(usize, width) * height) };
+    @memset(pic_canvas.pixels, .{ 0, 0, 0, 0 });
+    for (0..relit.height) |y| for (0..relit.width) |x| {
+        const dx = pmin_x - min_x + @as(i32, @intCast(x));
+        const dy = pmin_y - min_y + @as(i32, @intCast(y));
+        pic_canvas.pixels[@as(usize, @intCast(dy)) * width + @as(usize, @intCast(dx))] = relit.pixels[y * relit.width + x];
+    };
+    const sh_canvas = Image{ .width = width, .height = height, .pixels = try arena.alloc([4]u8, @as(usize, width) * height) };
+    @memset(sh_canvas.pixels, .{ 0, 0, 0, 0 });
+    for (0..baked.image.height) |y| for (0..baked.image.width) |x| {
+        const dx = baked.min_x - min_x + @as(i32, @intCast(x));
+        const dy = baked.min_y - min_y + @as(i32, @intCast(y));
+        sh_canvas.pixels[@as(usize, @intCast(dy)) * width + @as(usize, @intCast(dx))] = baked.image.pixels[y * baked.image.width + x];
+    };
+    try writeOut(ctx, work, "flora-picture.png", try writePng(arena, pic_canvas));
+    try writeOut(ctx, work, "flora-shadow.png", try writePng(arena, sh_canvas));
+    try cwd.createDirPath(io, target);
+    var argv: std.ArrayList([]const u8) = .empty;
+    try argv.appendSlice(arena, &.{
+        sprite_tool,
+        "compose-pack",
+        try std.fs.path.join(arena, &.{ work, "flora-picture.png" }),
+        try std.fs.path.join(arena, &.{ work, "flora-shadow.png" }),
+        try std.fs.path.join(arena, &.{ target, "1" }),
+        "--zero",
+        try std.fmt.allocPrint(arena, "{d},{d}", .{ -min_x, -min_y }),
+        "--force",
+    });
+    if (rows > 0) try argv.appendSlice(arena, &.{ "--pass", try std.mem.join(arena, "/", stats.passability), "--locked", try std.fmt.allocPrint(arena, "{d},{d}", .{ lockedCenter(stats.origin)[0], lockedCenter(stats.origin)[1] }) });
+    const result = std.process.run(arena, io, .{ .argv = argv.items, .stdout_limit = .limited(1024 * 1024), .stderr_limit = .limited(1024 * 1024) }) catch |err|
+        return ctx.failKey("views.err.compose", .{ target, @errorName(err) });
+    if (result.term != .exited or result.term.exited != 0) return ctx.failKey("views.err.compose", .{ target, result.stderr });
+    dropPack(ctx, target, "1");
 }
 
 // ---------------------------------------------------------------------------
