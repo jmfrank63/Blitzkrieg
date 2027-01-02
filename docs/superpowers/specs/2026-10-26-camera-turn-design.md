@@ -3648,3 +3648,44 @@ light, with a per-column gap of up to 63 pixels on `_Bush04` light 3, while tree
   bush's bottom edge.
 - **Left open.** The full `objects-relight` sweep over every flora folder was not run; only the four summer bushes were
   relit by the game test. The other bush kinds and the zoom/full sweep are left to the maintainer.
+
+## DOT_04 winter views: dirt and rugged borders (2027-01-02)
+
+The maintainer on 2027-01-02, the first USSR campaign (Finland, Summa): "The Bunker is not bad, but can we remove those
+straight lines bordering concrete and snow? They should look more natural." The bunker is DOT_04
+(`Data/Buildings/common/summer/dot/04`, page 26 of the kit views), drawn by its winter kit views
+`common/summer/dot/04/1w_*`, `2w_*`, `3w_*`. After the first edge pass the maintainer added: "The models itself are
+good, but the surfaces and borders are far too clean. More dirt and rugged borders are needed."
+
+- **Cause.** The winter snow pass put snow on level tops and slopes, but kept vertical concrete faces bare (wall
+  class 0, threshold 9.0 in `params/026_*.json`). The cap of the concrete block (`Block (concrete top)`, z 24 to
+  32) met the snow on its snow-covered top face and the mound behind it along the straight geometry edges of its
+  vertical sides, which read as drawn straight lines against the snow. The snow surface was the clean white of the
+  map's ground tiles and the concrete its plain mottling, with little earth showing through.
+- **Fix (winter render pass, outside the repo).** In `audit_fix_20261208/winter/snow_pass.py`, the snow node group
+  gained `Edge`, `Bare` and `Grime` outputs for page 26, and `apply` uses them on the relevant materials:
+  - **Rugged snow cap.** `Edge` is `wall` (normal z below 0.25) and (`z + 9*(fine - 0.5) + 6*(lobes - 0.5) > 29.5`
+    or a scatter fleck `patch > 0.67` above z 10), with `fine` 3D noise at scale 1/2.2 (detail 3.0, roughness 0.7,
+    distortion 1.5), `lobes` at 1/7 (2.0, 0.6, 0.8) and `patch` at 1/2.5 (2.5, 0.65, 1.2). Concrete materials mix the
+    snow surface over their final surface by `Edge`, so a deeper ragged snow cap and scattered clumps creep down
+    the concrete's vertical sides.
+  - **Bare earth and dirt on the snow.** On the `ground` material, `Bare` is `0.62*b1 + 0.30*b2 + 0.08*b3 +
+    0.085*slope + 0.105*low > 0.635`, with b1 noise scale 1/14, b2 1/5, b3 1/1.8 and `low = max(1 - zrel/0.35, 0)`:
+    the original ground surface, mixed 0.72 toward dark soil `par['snow'] * (0.34, 0.30, 0.20)`, replaces
+    the snow there, giving ragged dirty snow and earth on the lower slopes and foot. On the snow itself,
+    `0.52*d1 + 0.34*d2 + 0.14*d3 + 0.055*slope + 0.075*low > 0.675` (d1 1/14, d2 1/4.5, d3 1/2.0) tints the snow
+    colour per channel toward `(0.50, 0.45, 0.32)` and dims its glow; a slow `0.78 + 0.38*d1` stain varies the
+    white.
+  - **Grime on the concrete.** `Grime` is `0.38*g1 + 0.26*g2 + 0.24*gs + 0.12*g3 > 0.54`, times 0.7, with g1
+    scale 1/5.5, g2 1/1.8, g3 1/1.0 and `gs` a vertical streak noise (shift multiplied by (1.6, 1.6, 0.35),
+    scale 1/4); concrete materials mix a dark brown diffuse surface `par['snow'] * (0.55, 0.46, 0.32)` there.
+- **Views re-exported.** `pages/026` was rendered again with Blender 5.2 (`winter_bl.py render 26 1` and `26 23`,
+  unmodified parameters and models) and exported with `winter_export.py` into the fixture; all 48 pictures
+  `{1,2,3}w_{0..3}_l{0..3}.png` were copied into
+  `tools/zig/fixtures/bk-views/kit-views/common/summer/dot/04/`. Every picture keeps its size, zero cross and
+  one-bit alpha; `views.json` and the shadow PNGs are unchanged. The winter brightness floor of the state (darkest
+  light over lightest) is 0.959 to 0.964 intact, 0.835 to 0.892 damaged and 0.928 to 0.938 destroyed, over the
+  test's 0.5.
+- **Tests.** `zig build test-bk-views -Dtest-mode=run` passes with the updated views.
+- **Left open.** The other concrete bunkers (`dot/01` to `03`, `dot_h/01` to `04`, `dzot/01` to `04`) and pages not
+  re-exported are left to the maintainer; the snow rule reads page 26 only.
