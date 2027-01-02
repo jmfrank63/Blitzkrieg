@@ -646,6 +646,7 @@ fn relightFolder(ctx: *bk_tool.Context, dir: []const u8, out: []const u8) !usize
     const packs = try readPacks(ctx, dir);
     const is_flora = foldContains(dir, "flora");
     const is_winter = foldContains(dir, "winter");
+    const is_bush = foldContains(dir, "bush");
     const behind = floraBehind(dir);
     const stats = if (cwd.readFileAlloc(io, try std.fs.path.join(arena, &.{ dir, "1.xml" }), arena, .limited(64 * 1024 * 1024))) |xml| try readStats(arena, xml) else |_| Stats{};
     // The Game mirrors a prop on a longer rectangle at an odd step (CMOObject::ApplyCameraTurn).
@@ -714,7 +715,7 @@ fn relightFolder(ctx: *bk_tool.Context, dir: []const u8, out: []const u8) !usize
             }
             if (is_flora and has_shadow and std.mem.eql(u8, file.name, "1")) {
                 const shadow_target = try std.fmt.allocPrint(arena, "{s}_r0_s{d}", .{ out, k });
-                try precomputeFloraShadow(ctx, sprite_tool, work, shadow_target, k, image, shadow, relit, anchor, behind, is_winter, stats, rows);
+                try precomputeFloraShadow(ctx, sprite_tool, work, shadow_target, k, image, shadow, relit, anchor, behind, is_winter, is_bush, stats, rows);
             }
             made += 1;
         }
@@ -935,10 +936,31 @@ fn shadowCanvas(arena: std.mem.Allocator, min_x: i32, min_y: i32, max_x: i32, ma
     return .{ .image = .{ .width = w, .height = h, .pixels = pixels }, .min_x = min_x, .min_y = min_y };
 }
 
+/// One output pixel's cast alpha: four taps over the pixel, the largest alpha
+/// kept, so a thin stem (a bush's near side) survives a half-pixel sampling
+/// step.
+fn castFloraPixel(picture: Image, anchor: [2]i32, inv: [4]f64, ox: f64, oy: f64, sx: f64, sy: f64) u8 {
+    var alpha: u8 = 0;
+    for ([_]f64{ -0.25, 0.25 }) |dy_off| for ([_]f64{ -0.25, 0.25 }) |dx_off| {
+        const dx = sx + dx_off - ox;
+        const dy = sy + dy_off - oy;
+        const px = ox + inv[0] * dx + inv[1] * dy;
+        const py = oy + inv[2] * dx + inv[3] * dy;
+        const ix: i64 = @as(i64, @intFromFloat(@floor(px + 0.5))) + anchor[0];
+        const iy: i64 = @as(i64, @intFromFloat(@floor(py + 0.5))) + anchor[1];
+        if (ix < 0 or iy < 0 or ix >= picture.width or iy >= picture.height) continue;
+        const src = picture.pixels[@as(usize, @intCast(iy)) * picture.width + @as(usize, @intCast(ix))];
+        alpha = @max(alpha, src[3]);
+    };
+    return alpha;
+}
+
 /// The cast shadow of a round object's 2003 picture (`ISpriteVisObj::
 /// VisitRoundCast` / DrawVisitor's `fCast`), baked for camera step k as a
-/// fixed image relative to the zero cross.
-pub fn castFloraShadow(arena: std.mem.Allocator, picture: Image, anchor: [2]i32, k: u2, behind: f64, winter: bool) !PrecomputedShadow {
+/// fixed image relative to the zero cross. For a bush (`connect`) the shadow
+/// is lifted and tilted along its bottom edge so it meets the bush rather
+/// than leaving a strip of ground between them.
+pub fn castFloraShadow(arena: std.mem.Allocator, picture: Image, anchor: [2]i32, k: u2, behind: f64, winter: bool, connect: bool) !PrecomputedShadow {
     // vCastAlong: the ground direction the screen shows level.
     const sy_x = screenPoint(1, 0, 0, k)[1];
     const sy_y = screenPoint(0, 1, 0, k)[1];
@@ -1033,26 +1055,102 @@ pub fn castFloraShadow(arena: std.mem.Allocator, picture: Image, anchor: [2]i32,
     const ow: usize = out.image.width;
     const oh: usize = out.image.height;
     for (0..oh) |y| for (0..ow) |x| {
-        var alpha: u8 = 0;
-        // Four taps over the output pixel, the largest alpha kept: a thin
-        // stem (a bush's near side) survives a half-pixel sampling step.
-        for ([_]f64{ -0.25, 0.25 }) |dy_off| for ([_]f64{ -0.25, 0.25 }) |dx_off| {
-            const sx_off = @as(f64, @floatFromInt(min_x + @as(i32, @intCast(x)))) + 0.5 + dx_off;
-            const sy_off = @as(f64, @floatFromInt(min_y + @as(i32, @intCast(y)))) + 0.5 + dy_off;
-            const dx = sx_off - ox;
-            const dy = sy_off - oy;
-            const px = ox + inv[0] * dx + inv[1] * dy;
-            const py = oy + inv[2] * dx + inv[3] * dy;
-            const ix: i64 = @as(i64, @intFromFloat(@floor(px + 0.5))) + anchor[0];
-            const iy: i64 = @as(i64, @intFromFloat(@floor(py + 0.5))) + anchor[1];
-            if (ix < 0 or iy < 0 or ix >= picture.width or iy >= picture.height) continue;
-            const src = picture.pixels[@as(usize, @intCast(iy)) * picture.width + @as(usize, @intCast(ix))];
-            alpha = @max(alpha, src[3]);
-        };
+        const sx = @as(f64, @floatFromInt(min_x + @as(i32, @intCast(x)))) + 0.5;
+        const sy = @as(f64, @floatFromInt(min_y + @as(i32, @intCast(y)))) + 0.5;
+        const alpha = castFloraPixel(picture, anchor, inv, ox, oy, sx, sy);
         if (alpha < shadow_alpha_ref) continue;
         out.image.pixels[y * ow + x] = .{ 0, 0, 0, alpha };
     };
-    return out;
+    if (!connect) return out;
+    // A bush's cast shadow at a turned light can sit below its bottom edge,
+    // leaving a strip of ground between them. Fit the gap along the main part
+    // of the bottom edge (within a margin of the lowest opaque picture row),
+    // then lift and tilt the shadow as one continuous shear `sy = y + a + b*x`
+    // that covers every gap in that span, so the shadow meets the bush along
+    // its full length.
+    const bottoms = try arena.alloc(i32, picture.width);
+    @memset(bottoms, std.math.minInt(i32));
+    var lowest: i32 = std.math.minInt(i32);
+    for (0..picture.height) |iy| for (0..picture.width) |ix| {
+        if (picture.pixels[iy * picture.width + ix][3] < 128) continue;
+        const ry: i32 = @as(i32, @intCast(iy)) - anchor[1];
+        bottoms[ix] = @max(bottoms[ix], ry);
+        lowest = @max(lowest, ry);
+    };
+    if (lowest == std.math.minInt(i32)) return out;
+    const margin: i32 = @max(8, @divTrunc(@as(i32, @intCast(picture.height)), 10));
+    var xs: std.ArrayList(f64) = .empty;
+    var gaps: std.ArrayList(f64) = .empty;
+    for (0..ow) |x| {
+        const rel_x: i32 = min_x + @as(i32, @intCast(x));
+        const ix: i32 = rel_x + anchor[0];
+        if (ix < 0 or ix >= @as(i32, @intCast(picture.width))) continue;
+        const pb = bottoms[@as(usize, @intCast(ix))];
+        if (pb == std.math.minInt(i32) or pb < lowest - margin) continue;
+        var top: ?i32 = null;
+        for (0..oh) |y| {
+            if (out.image.pixels[y * ow + x][3] >= shadow_alpha_ref) {
+                top = min_y + @as(i32, @intCast(y));
+                break;
+            }
+        }
+        const st = top orelse continue;
+        try xs.append(arena, @floatFromInt(rel_x));
+        try gaps.append(arena, @floatFromInt(st - pb - 1));
+    }
+    var a: f64 = 0;
+    var b: f64 = 0;
+    if (xs.items.len >= 2) {
+        var max_gap: f64 = -1e300;
+        var sum_x: f64 = 0;
+        var sum_g: f64 = 0;
+        for (xs.items, gaps.items) |x, g| {
+            max_gap = @max(max_gap, g);
+            sum_x += x;
+            sum_g += g;
+        }
+        if (max_gap > 2.0) {
+            const n: f64 = @floatFromInt(xs.items.len);
+            const mean_x = sum_x / n;
+            const mean_g = sum_g / n;
+            var sxx: f64 = 0;
+            var sxy: f64 = 0;
+            for (xs.items, gaps.items) |x, g| {
+                const dx = x - mean_x;
+                sxx += dx * dx;
+                sxy += dx * (g - mean_g);
+            }
+            if (sxx > 1e-9) b = sxy / sxx;
+            a = mean_g - b * mean_x;
+            var max_res: f64 = -1e300;
+            for (xs.items, gaps.items) |x, g| max_res = @max(max_res, g - (a + b * x));
+            a += max_res;
+        }
+    }
+    if (a == 0 and b == 0) return out;
+    var wmin_x: i32 = 0;
+    var wmax_x: i32 = 0;
+    var wmin_y: i32 = 0;
+    var wmax_y: i32 = 0;
+    for (corners) |c| {
+        const q = cast(c, ox, oy, f);
+        const wy = q[1] - a - b * q[0];
+        wmin_x = @min(wmin_x, @as(i32, @intFromFloat(@floor(q[0]))));
+        wmax_x = @max(wmax_x, @as(i32, @intFromFloat(@ceil(q[0]))));
+        wmin_y = @min(wmin_y, @as(i32, @intFromFloat(@floor(wy))));
+        wmax_y = @max(wmax_y, @as(i32, @intFromFloat(@ceil(wy))));
+    }
+    const warped = try shadowCanvas(arena, wmin_x, wmin_y, wmax_x, wmax_y);
+    const ww: usize = warped.image.width;
+    const wh: usize = warped.image.height;
+    for (0..wh) |y| for (0..ww) |x| {
+        const sx = @as(f64, @floatFromInt(wmin_x + @as(i32, @intCast(x)))) + 0.5;
+        const sy = @as(f64, @floatFromInt(wmin_y + @as(i32, @intCast(y)))) + 0.5;
+        const alpha = castFloraPixel(picture, anchor, inv, ox, oy, sx, sy + a + b * sx);
+        if (alpha < shadow_alpha_ref) continue;
+        warped.image.pixels[y * ww + x] = .{ 0, 0, 0, alpha };
+    };
+    return warped;
 }
 
 /// The laid 2003 shadow plus the fill of what its picture hid at step 0,
@@ -1115,13 +1213,13 @@ fn laidFloraShadow(arena: std.mem.Allocator, shadow: Image, anchor: [2]i32, fill
 /// Bakes flora's shadow for light index k (1..3) into
 /// `<variant>_r0_s<k>/1s.san` and its atlases, a fixed image the Game draws in
 /// the shadow pass in place of the run-time cast or fill.
-fn precomputeFloraShadow(ctx: *bk_tool.Context, sprite_tool: []const u8, work: []const u8, target: []const u8, k: u2, picture: Image, shadow: Image, relit: Image, anchor: [2]i32, behind: f64, winter: bool, stats: Stats, rows: usize) !void {
+fn precomputeFloraShadow(ctx: *bk_tool.Context, sprite_tool: []const u8, work: []const u8, target: []const u8, k: u2, picture: Image, shadow: Image, relit: Image, anchor: [2]i32, behind: f64, winter: bool, connect: bool, stats: Stats, rows: usize) !void {
     const arena = ctx.arena;
     const io = ctx.io;
     const cwd = std.Io.Dir.cwd();
     const cast = try castWins(arena, picture, shadow, anchor);
     const baked = if (cast)
-        try castFloraShadow(arena, picture, anchor, k, behind, winter)
+        try castFloraShadow(arena, picture, anchor, k, behind, winter, connect)
     else blk: {
         const fill = try shadowFill(arena, picture, shadow, anchor);
         break :blk try laidFloraShadow(arena, shadow, anchor, fill, k);

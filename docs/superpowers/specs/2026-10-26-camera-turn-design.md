@@ -3584,3 +3584,67 @@ so it painted away House10's 6,003 overlapped pixels and the house never showed.
   fix 0 of 6,003 were kept while the land beside it was the ground's). The existing standing-cliff land and
   land-shadow tiers still pass, and Tutorial 6 at camera 470x889, 1024x768 shows House10 and its yard at all
   four camera steps.
+
+## The ravine's own border stays behind the house (2027-01-02)
+
+The maintainer on 2027-01-02, Tutorial 6 with Ravine 42 over House 10: the ravine's border ran across the house; it
+has to stay hidden behind the house, not drawn over it. The earlier split ("The Tutorial 6 hill over the house") still
+drew the cliff's own pixels (twin red below 16, effect 306, `ps_land`) at the picture card's depth, so a border pixel
+above the zero cross stood nearer than the house behind the wall.
+
+- **Fix.** In `DrawComplexSpritesPack` of `SceneDraw.cpp`, when `bHideLand` (`g_nLandPass == 2` and the pack has a land
+  twin), both objects' pass draws now use `CLandHideDepthCalculator`: the cliff's own pixels (effect 306) as well as
+  the hiding land (effect 309) stand at the ground's depth. Other packs and passes keep their calculators. The comments
+  in `SceneDraw.cpp` and `land.hlsl` say so.
+- **Test extended.** `camera-turn-land-depth-game-reads-it`'s test ("a house behind a standing ravine's hiding land keeps
+  its picture") now takes four shots, `g900` to `g903`, stepping the camera with `COMMA` between them, for the ground
+  alone, the house alone and both, under one Remastered profile; it reads each run's shots before the next overwrites
+  them. The house mask is where the house-alone shot differs from the ground alone, eroded for its solid interior and
+  dilated for its edge. It measures the house pixels under the hiding land (twin red 165 and up), under the cliff's own
+  border (twin red below 128) and the land beside the house shown as the ground alone, requiring at least one border
+  pixel under the house, 0.95 of the border and the hiding land kept, and 0.99 of the land beside the house shown as
+  ground. Before the fix: hiding 25,760 of 25,891 (0.995), border 120 of 1,163 (0.103), beside 121,617 of 122,710
+  (0.991); per step the border kept 0 of 98, 0 of 150, 0 of 748 and 120 of 167. After: hiding 25,888 (1.000), border
+  1,163 (1.000), beside 121,617 (0.991); per step the border keeps 98 of 98, 150 of 150, 748 of 748 and 167 of 167,
+  and the hiding land 5,354 of 5,355, 4,737 of 4,738, 7,603 of 7,603 and 8,194 of 8,195.
+- **Tiers.** `zig build camera-turn-land-depth-game-reads-it -Dtest-mode=run` passes (182 s), and the standing-cliff
+  `camera-turn-land-game-reads-it` (118 s) and `camera-turn-land-shadow-game-reads-it` (207 s) still pass.
+
+## Bush shadows connect to the bush (2027-01-02)
+
+The maintainer on 2027-01-02 with three screenshots of bushes at turned lights: "Bush shadows must have no gaps to the
+bush"; for `_Bush04` light 3 the shadow had to move up and tilt slightly upwards so it connects along its full length.
+Prototypes with a continuous vertical shear fitted to the gap along the bush's main bottom edge were approved
+(`_Bush02` light 2 already connects and stays as it is; `_Bush04` light 3 and the other turned bushes' shear strips).
+The cause was the baked cast shadow (`castFloraShadow`) placing the shadow below the bush's bottom edge at a turned
+light, with a per-column gap of up to 63 pixels on `_Bush04` light 3, while trees connect through their stems.
+
+- **Fix (`bk-views relight`).** A flora folder whose path contains `bush` (the spring, summer and winter bush kinds)
+  now passes `connect` to `castFloraShadow`. After the usual four-tap cast, it finds the picture's bottom opaque row
+  (`alpha >= 128`) per column and its lowest one, keeps the columns within `max(8, height / 10)` pixels of that lowest
+  row, and measures each kept column's gap from the picture bottom to the raw shadow's top (`alpha >= 50`). When at
+  least two columns remain and the largest gap is over 2 pixels, it fits `gap(x) = a + b*x` by least squares over
+  column x relative to the zero cross and raises `a` by the largest residual so the line covers every kept gap; it
+  redraws the shadow with the continuous shear `source_y = y + a + b*x` (lifted by `a + b*x`, tilting up toward the
+  right for `b > 0`) on a canvas bounded by the cast corners' warped positions. When the largest gap is 2 pixels or less
+  (for example the bushes whose light 2 already connects) the raw cast is returned unchanged. Trees, firs and other
+  flora keep their raw cast.
+- **Test.** `camera-turn-sun-game-reads-it` relights the four summer bushes and measures them in the real Game at all
+  four camera steps. `bk-views`' cast-shadow test passes `connect = false` and `zig build test-bk-views -Dtest-mode=run`
+  passes (705 s). `zig build camera-turn-sun-game-reads-it -Dtest-mode=run` passes (448 s): at step 3 the lit ground on
+  the ray from the zero cross to the shadow is 1 pixel for `_Bush01` and 0 for `_Bush02` to `_Bush04` (the data, with
+  the light-1 and light-2 values left as before):
+
+  | bush | foot gap, steps 1 to 3 | inside the turned hull / all shadow pixels | darkness against step 0 |
+  |---|---|---|---|
+  | `_Bush01` | 5, 8, 1 | 131/472, 128/480, 126/523 | 0.556, 0.553, 0.557 (0.506), twigs not held |
+  | `_Bush02` | 3, 2, 0 | 48/233, 588/1063, 462/1393 | 0.537, 0.511, 0.507 (0.502) |
+  | `_Bush03` | 4, 3, 0 | 196/810, 1755/2713, 965/3050 | 0.543, 0.517, 0.516 (0.507) |
+  | `_Bush04` | 8, 7, 0 | 90/548, 620/1288, 42/811 | 0.525, 0.512, 0.519 (0.504) |
+
+  All shadows stay at least 100 pixels (the test's minimum) and at most 0.7 inside the step-0 hull turned; the dense
+  shadow darkness floor rises from 500 to 600 pixels because the connected `_Bush01` now shows 523 sparse twig pixels
+  at step 3. The game shots' crops of light 3 for `_Bush04`, `_Bush03` and `_Bush02` show the shadow joined to the
+  bush's bottom edge.
+- **Left open.** The full `objects-relight` sweep over every flora folder was not run; only the four summer bushes were
+  relit by the game test. The other bush kinds and the zoom/full sweep are left to the maintainer.

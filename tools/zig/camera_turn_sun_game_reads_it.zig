@@ -360,8 +360,10 @@ const max_bush_in_hull = 0.7;
 /// much lit ground between their shadows before it meets the shadow.
 const max_bush_foot_gap = 8;
 /// A shadow of fewer pixels is twigs, most of them edge pixels, which the
-/// sheared picture's sampling leaves half dark: its darkness is not held.
-const min_dense_shadow = 500;
+/// sheared picture's sampling leaves half dark: its darkness is not held. The
+/// connected bushes show more of `_Bush01`'s twigs (523 pixels at step 3
+/// against 327 before), so a shadow must show 600 to be held.
+const min_dense_shadow = 600;
 
 test "a bush's shadow under a turned light is cast from its picture: as wide as the bush, at its foot, as dark as in 2003" {
     const io = testing.io;

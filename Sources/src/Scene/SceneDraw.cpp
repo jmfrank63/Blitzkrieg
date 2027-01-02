@@ -1008,9 +1008,10 @@ static bool DrawPackTemp( IGFX *pGFX, const SBasicSpriteInfo *pFirst )
 // The land before a standing cliff's wall is ground, not the upright picture
 // card its cliff's pixels stand on: in the objects' pass (g_nLandPass 2) it
 // is drawn a second time at the ground's depth (effect 309, land.hlsl's
-// ps_land_hide). Drawn at the card's depth (fZBias) that land's pixel higher
-// up the screen stood nearer than the house behind the wall and painted the
-// house away (Tutorial 6's Ravine 42 over House 10).
+// ps_land_hide), and the cliff's own pixels are drawn there too. Drawn at the
+// card's depth (fZBias) that land's pixel higher up the screen stood nearer
+// than the house behind the wall and painted the house away, and the cliff's
+// own border ran across the house (Tutorial 6's Ravine 42 over House 10).
 static bool DrawLandHideTemp( IGFX *pGFX, const SBasicSpriteInfo *pFirst )
 {
 	pGFX->SetTexture( 1, pFirst->pLandTexture );
@@ -1501,13 +1502,14 @@ bool DrawComplexSpritesPack( const std::vector<const SComplexSpriteInfo*> &sprit
 	if ( sprites.empty() )
 		return false;
 	const bool bHideLand = g_nLandPass == 2 && sprites[0]->pLandTexture != 0;
-	bool bDrawn = DrawComplexSpritesPackPass( sprites, calculator, rcScreen, pGFX, false );
 	if ( bHideLand )
 	{
 		const CLandHideDepthCalculator<TDepthCalculator> hideCalculator( calculator );
+		bool bDrawn = DrawComplexSpritesPackPass( sprites, hideCalculator, rcScreen, pGFX, false );
 		bDrawn = DrawComplexSpritesPackPass( sprites, hideCalculator, rcScreen, pGFX, true ) || bDrawn;
+		return bDrawn;
 	}
-	return bDrawn;
+	return DrawComplexSpritesPackPass( sprites, calculator, rcScreen, pGFX, false );
 }
 void CScene::DrawSprites( CSpriteVisList &sprites, const bool bFarFirst )
 {
