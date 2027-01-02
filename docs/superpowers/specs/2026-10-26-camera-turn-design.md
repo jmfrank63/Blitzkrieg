@@ -3648,3 +3648,31 @@ light, with a per-column gap of up to 63 pixels on `_Bush04` light 3, while tree
   bush's bottom edge.
 - **Left open.** The full `objects-relight` sweep over every flora folder was not run; only the four summer bushes were
   relit by the game test. The other bush kinds and the zoom/full sweep are left to the maintainer.
+
+## DOT_04 winter views: snow over the concrete edge (2027-01-02)
+
+The maintainer on 2027-01-02, the first USSR campaign (Finland, Summa): "The Bunker is not bad, but can we remove those
+straight lines bordering concrete and snow? They should look more natural." The bunker is DOT_04
+(`Data/Buildings/common/summer/dot/04`, page 26 of the kit views), drawn by its winter kit views
+`common/summer/dot/04/1w_*`, `2w_*`, `3w_*`.
+
+- **Cause.** The winter snow pass put snow on level tops and slopes, but kept vertical concrete faces bare (wall
+  class 0, threshold 9.0 in `params/026_*.json`). The cap of the concrete block (`Block (concrete top)`, z 24 to
+  32) met the snow on its snow-covered top face and the mound behind it along the straight geometry edges of its
+  vertical sides, which read as drawn straight lines against the snow.
+- **Fix (winter render pass, outside the repo).** In `audit_fix_20261208/winter/snow_pass.py`, the snow node group
+  gained an `Edge` output for page 26: `wall` (normal z below 0.25) and `z + 8*(fine - 0.5) + 5*(lobes - 0.5) >
+  29.2`, where `fine` is 3D noise at scale 1/2.8 (detail 2.5, roughness 0.65, distortion 1.2) and `lobes` at scale
+  1/8 (detail 2.0, roughness 0.6, distortion 0.8) over the shifted world position. In `apply`, materials whose name
+  contains `concrete` mix the snow surface over their final surface by `Edge`, so a ragged snow cap creeps down
+  from the top of the concrete over its vertical sides; horizontal tops and the dark slits keep their previous
+  snow, and the destroyed rubble is below the threshold.
+- **Views re-exported.** `pages/026` was rendered again with Blender 5.2 (`winter_bl.py render 26 12`, unmodified
+  parameters and models) and exported with `winter_export.py` into the fixture; the 32 pictures
+  `1w_{0..3}_l{0..3}.png` and `2w_{0..3}_l{0..3}.png` were copied into
+  `tools/zig/fixtures/bk-views/kit-views/common/summer/dot/04/`. Every picture keeps its size, zero cross and
+  one-bit alpha; `views.json`, the shadow PNGs and the destroyed `3w` pictures are unchanged (in `3w` the concrete is
+  below the snow line, so its re-render differed only in render noise up to 9 levels and the old files were kept).
+- **Tests.** `zig build test-bk-views -Dtest-mode=run` passes (719 s) with the updated views.
+- **Left open.** The other concrete bunkers (`dot/01` to `03`, `dot_h/01` to `04`, `dzot/01` to `04`) and pages not
+  re-exported are left to the maintainer; the snow rule reads page 26 only.
