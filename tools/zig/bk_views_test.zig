@@ -140,7 +140,7 @@ test "a round object's cast shadow keeps its screen hand under every light" {
     const anchor = [2]i32{ 6, 6 };
     const hand = [4][2]f64{ .{ 0, -1 }, .{ 1, 0 }, .{ 0, 1 }, .{ 1, 0 } };
     for (0..4) |k| {
-        const cast = try views.castFloraShadow(arena, picture, anchor, @intCast(k), 0, false);
+        const cast = try views.castFloraShadow(arena, picture, anchor, @intCast(k), 0, false, false);
         var sx: f64 = 0;
         var sy: f64 = 0;
         var count: f64 = 0;

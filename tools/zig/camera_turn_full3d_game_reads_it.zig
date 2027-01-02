@@ -874,65 +874,150 @@ test "a house behind a standing ravine's hiding land keeps its picture" {
     try control.writeMap(io, allocator, data, "house.xml", map, house_item);
     try control.writeMap(io, allocator, data, "both.xml", map, try std.mem.concat(allocator, u8, &.{ house_item, ravine_item }));
 
-    const schedule = try std.fmt.allocPrint(allocator, "g1000:hover=1000x400,g10:camera={d}x{d},g900:shot,g200:exit", .{ shadow_look, shadow_look });
+    var schedule: std.ArrayList(u8) = .empty;
+    try schedule.print(allocator, "g1000:hover=1000x400,g10:camera={d}x{d}", .{ shadow_look, shadow_look });
+    for (0..4) |k| {
+        if (k != 0) try schedule.appendSlice(allocator, ",g10:hover=1000x400,g10:key=COMMA");
+        try schedule.print(allocator, ",g{d}:shot", .{900 + k});
+    }
+    try schedule.appendSlice(allocator, ",g200:exit");
     try sunOption(io, allocator, game, root);
-    const ground_run = try control.runScheduleWith(io, allocator, game, root, turn.mod_name, "ground", "ground.xml", schedule, land_passes_off, .{ .user = "on" });
-    const ground = try control.readShot(io, allocator, ground_run.user, "g900", root, "ground");
-    const house_run = try control.runScheduleWith(io, allocator, game, root, turn.mod_name, "house", "house.xml", schedule, land_passes_off, .{ .user = "on" });
-    const house_shot = try control.readShot(io, allocator, house_run.user, "g900", root, "house-alone");
-    const both_run = try control.runScheduleWith(io, allocator, game, root, turn.mod_name, "both", "both.xml", schedule, land_passes_off, .{ .user = "on" });
-    const both = try control.readShot(io, allocator, both_run.user, "g900", root, "both");
+    var ground_shots: [4][]const u8 = undefined;
+    var house_shots: [4][]const u8 = undefined;
+    var both_shots: [4][]const u8 = undefined;
+    {
+        const ground_run = try control.runScheduleWith(io, allocator, game, root, turn.mod_name, "ground", "ground.xml", schedule.items, land_passes_off, .{ .user = "on" });
+        for (0..4) |k| {
+            const key = try std.fmt.allocPrint(allocator, "g{d}", .{900 + k});
+            ground_shots[k] = try control.readShot(io, allocator, ground_run.user, key, root, try std.fmt.allocPrint(allocator, "ground-step{d}", .{k}));
+        }
+    }
+    {
+        const house_run = try control.runScheduleWith(io, allocator, game, root, turn.mod_name, "house", "house.xml", schedule.items, land_passes_off, .{ .user = "on" });
+        for (0..4) |k| {
+            const key = try std.fmt.allocPrint(allocator, "g{d}", .{900 + k});
+            house_shots[k] = try control.readShot(io, allocator, house_run.user, key, root, try std.fmt.allocPrint(allocator, "house-alone-step{d}", .{k}));
+        }
+    }
+    {
+        const both_run = try control.runScheduleWith(io, allocator, game, root, turn.mod_name, "both", "both.xml", schedule.items, land_passes_off, .{ .user = "on" });
+        for (0..4) |k| {
+            const key = try std.fmt.allocPrint(allocator, "g{d}", .{900 + k});
+            both_shots[k] = try control.readShot(io, allocator, both_run.user, key, root, try std.fmt.allocPrint(allocator, "both-step{d}", .{k}));
+        }
+    }
 
-    const house_out = try std.fs.path.join(allocator, &.{ root, "sprites", "house" });
-    try game_views.runTool(io, allocator, tool, &.{ "decompose", land_house_folder, house_out });
-    const house = try game_views.decomposed(io, allocator, house_out, "1");
-    const ravine_view = try kitView(io, allocator, kit_dir, "1", 0, 0, "l");
-    const twin = try views.readRgbaPng(allocator, try cwd.readFileAlloc(io, try std.fmt.allocPrint(allocator, "{s}/1_0_t.png", .{kit_dir}), allocator, .limited(64 << 20)));
-    try testing.expectEqual(ravine_view.image.width, twin.width);
-    try testing.expectEqual(ravine_view.image.height, twin.height);
     const ravine_zero = [2]i32{ turn.centre[0] + @divExact(land_ravine_ai[0] + land_ravine_ai[1], 2), turn.centre[1] + @divExact(land_ravine_ai[0] - land_ravine_ai[1], 4) };
-    const house_zero = [2]i32{ turn.centre[0] + @divExact(land_house_ai[0] + land_house_ai[1], 2), turn.centre[1] + @divExact(land_house_ai[0] - land_house_ai[1], 4) };
 
     const cells: usize = turn.width * turn.height;
     const house_here = try allocator.alloc(bool, cells);
     const house_edge = try allocator.alloc(bool, cells);
-    @memset(house_here, false);
-    @memset(house_edge, false);
-    for (0..house.image.height) |y| for (0..house.image.width) |x| {
-        const alpha = house.image.pixels[y * house.image.width + x][3];
-        if (alpha == 0) continue;
-        const sx = house_zero[0] - house.anchor[0] + @as(i32, @intCast(x));
-        const sy = house_zero[1] - house.anchor[1] + @as(i32, @intCast(y));
-        if (sx < 0 or sy < 0 or sx >= turn.width or sy >= turn.height) continue;
-        const cell = @as(usize, @intCast(sy)) * turn.width + @as(usize, @intCast(sx));
-        house_edge[cell] = true;
-        if (alpha >= 128) house_here[cell] = true;
-    };
+    const outside_house = try allocator.alloc(bool, cells);
 
     var overlap: usize = 0;
     var kept: usize = 0;
+    var own_overlap: usize = 0;
+    var own_kept: usize = 0;
     var outside: usize = 0;
     var shown: usize = 0;
-    for (0..twin.height) |ty| for (0..twin.width) |tx| {
-        const t = twin.pixels[ty * twin.width + tx];
-        if (t[3] < 128 or t[0] < 165) continue;
-        const sx = ravine_zero[0] - ravine_view.anchor[0] + @as(i32, @intCast(tx));
-        const sy = ravine_zero[1] - ravine_view.anchor[1] + @as(i32, @intCast(ty));
-        if (sx < 0 or sy < 0 or sx >= turn.width or sy >= turn.height) continue;
-        const byte: usize = @intCast((sy * turn.width + sx) * 4);
-        if (house_here[@as(usize, @intCast(sy)) * turn.width + @as(usize, @intCast(sx))]) {
-            overlap += 1;
-            if (closeColour(both[byte..][0..3], house_shot[byte..][0..3], 1)) kept += 1;
-        } else if (!house_edge[@as(usize, @intCast(sy)) * turn.width + @as(usize, @intCast(sx))]) {
-            outside += 1;
-            if (closeColour(both[byte..][0..3], ground[byte..][0..3], 1)) shown += 1;
+    var report: std.ArrayList(u8) = .empty;
+    try report.appendSlice(allocator, "step: house pixels under hiding land (kept); under the cliff's own border (kept); land pixels beside the house shown as the ground\n");
+    for (0..4) |k| {
+        const ground = ground_shots[k];
+        const house_shot = house_shots[k];
+        const both = both_shots[k];
+        @memset(house_here, false);
+        @memset(house_edge, false);
+        @memset(outside_house, false);
+        // The house's visible pixels are where the house-alone shot differs
+        // from the open ground. Erode them for the solid interior the ravine
+        // must not paint over, and dilate them so the land beside the house is
+        // measured outside the house's soft edge.
+        for (0..cells) |i| {
+            const byte: usize = i * 4;
+            if (!std.mem.eql(u8, house_shot[byte..][0..3], ground[byte..][0..3])) outside_house[i] = true;
         }
-    };
+        for (0..turn.height) |y| for (0..turn.width) |x| {
+            const i = y * turn.width + x;
+            var near = false;
+            var solid = outside_house[i];
+            var y0: usize = if (y == 0) 0 else y - 1;
+            while (y0 <= @min(turn.height - 1, y + 1)) : (y0 += 1) {
+                var x0: usize = if (x == 0) 0 else x - 1;
+                while (x0 <= @min(turn.width - 1, x + 1)) : (x0 += 1) {
+                    const h = outside_house[y0 * turn.width + x0];
+                    near = near or h;
+                    solid = solid and h;
+                }
+            }
+            house_edge[i] = near;
+            house_here[i] = solid;
+        };
+        // Two more erosions leave the opaque interior clear of the soft rim.
+        for (0..2) |_| {
+            const copy = try allocator.dupe(bool, house_here);
+            for (0..turn.height) |y| for (0..turn.width) |x| {
+                var solid = copy[y * turn.width + x];
+                if (y > 0) solid = solid and copy[(y - 1) * turn.width + x];
+                if (y + 1 < turn.height) solid = solid and copy[(y + 1) * turn.width + x];
+                if (x > 0) solid = solid and copy[y * turn.width + x - 1];
+                if (x + 1 < turn.width) solid = solid and copy[y * turn.width + x + 1];
+                house_here[y * turn.width + x] = solid;
+            };
+        }
+
+        const ravine_view = try kitView(io, allocator, kit_dir, "1", k, k, "l");
+        const twin = try views.readRgbaPng(allocator, try cwd.readFileAlloc(io, try std.fmt.allocPrint(allocator, "{s}/1_{d}_t.png", .{ kit_dir, k }), allocator, .limited(64 << 20)));
+        try testing.expectEqual(ravine_view.image.width, twin.width);
+        try testing.expectEqual(ravine_view.image.height, twin.height);
+        const ravine_step = turn.turnScreen(ravine_zero, k);
+        var step_overlap: usize = 0;
+        var step_kept: usize = 0;
+        var step_own: usize = 0;
+        var step_own_kept: usize = 0;
+        var step_outside: usize = 0;
+        var step_shown: usize = 0;
+        for (0..twin.height) |ty| for (0..twin.width) |tx| {
+            const t = twin.pixels[ty * twin.width + tx];
+            if (t[3] < 128) continue;
+            const sx = ravine_step[0] - ravine_view.anchor[0] + @as(i32, @intCast(tx));
+            const sy = ravine_step[1] - ravine_view.anchor[1] + @as(i32, @intCast(ty));
+            if (sx < 0 or sy < 0 or sx >= turn.width or sy >= turn.height) continue;
+            const cell = @as(usize, @intCast(sy)) * turn.width + @as(usize, @intCast(sx));
+            const byte: usize = cell * 4;
+            if (house_here[cell]) {
+                if (t[0] < 128) {
+                    own_overlap += 1;
+                    step_own += 1;
+                    if (closeColour(both[byte..][0..3], house_shot[byte..][0..3], 1)) {
+                        own_kept += 1;
+                        step_own_kept += 1;
+                    }
+                } else if (t[0] >= 165) {
+                    overlap += 1;
+                    step_overlap += 1;
+                    if (closeColour(both[byte..][0..3], house_shot[byte..][0..3], 1)) {
+                        kept += 1;
+                        step_kept += 1;
+                    }
+                }
+            } else if (!house_edge[cell] and t[0] >= 165) {
+                outside += 1;
+                step_outside += 1;
+                if (closeColour(both[byte..][0..3], ground[byte..][0..3], 1)) {
+                    shown += 1;
+                    step_shown += 1;
+                }
+            }
+        };
+        try report.print(allocator, "{d}: hiding {d} ({d}); border {d} ({d}); beside {d} ({d})\n", .{ k, step_overlap, step_kept, step_own, step_own_kept, step_outside, step_shown });
+    }
     const kept_share = @as(f64, @floatFromInt(kept)) / @as(f64, @floatFromInt(@max(overlap, 1)));
+    const own_share = @as(f64, @floatFromInt(own_kept)) / @as(f64, @floatFromInt(@max(own_overlap, 1)));
     const shown_share = @as(f64, @floatFromInt(shown)) / @as(f64, @floatFromInt(@max(outside, 1)));
-    try cwd.writeFile(io, .{ .sub_path = try std.fs.path.join(allocator, &.{ root, "scores.txt" }), .data = try std.fmt.allocPrint(allocator, "house pixels under the ravine's hiding land: {d}, kept as the house alone: {d} ({d:.3}); land pixels beside the house: {d}, shown as the ground: {d} ({d:.3})\n", .{ overlap, kept, kept_share, outside, shown, shown_share }) });
-    if (overlap < min_house_overlap or kept_share < min_house_kept or shown_share < min_land_shown) {
-        std.debug.print("the ravine's hiding land covers the house or does not show the ground: under the land {d} house pixels, {d} kept ({d:.3}); beside it {d} land pixels, {d} ground ({d:.3}); the frames are in {s}\n", .{ overlap, kept, kept_share, outside, shown, shown_share, root });
+    try cwd.writeFile(io, .{ .sub_path = try std.fs.path.join(allocator, &.{ root, "scores.txt" }), .data = try std.fmt.allocPrint(allocator, "{s}house pixels under the ravine's hiding land: {d}, kept as the house alone: {d} ({d:.3}); under the cliff's own border: {d}, kept: {d} ({d:.3}); land pixels beside the house: {d}, shown as the ground: {d} ({d:.3})\n", .{ report.items, overlap, kept, kept_share, own_overlap, own_kept, own_share, outside, shown, shown_share }) });
+    if (overlap < min_house_overlap or kept_share < min_house_kept or own_overlap == 0 or own_share < min_house_kept or shown_share < min_land_shown) {
+        std.debug.print("the ravine's hiding land or its own border covers the house, or does not show the ground: under the land {d} house pixels, {d} kept ({d:.3}); under the border {d}, {d} kept ({d:.3}); beside it {d} land pixels, {d} ground ({d:.3}); the frames are in {s}\n", .{ overlap, kept, kept_share, own_overlap, own_kept, own_share, outside, shown, shown_share, root });
         return error.DrawnWrong;
     }
 }
